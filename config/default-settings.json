@@ -1,0 +1,14 @@
+{
+  "apiBaseUrl": "http://192.168.153.1:1234",
+  "modelName": "qwen/qwen3.5-9b",
+  "manualModelName": "",
+  "apiKey": "",
+  "temperature": 0.2,
+  "maxTokens": 1600,
+  "timeoutSec": 180,
+  "mapRadius": 5000,
+  "transportMode": "auto",
+  "analysisMode": "llm-first",
+  "useWebSearch": true,
+  "useMapSearch": true
+}

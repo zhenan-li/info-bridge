@@ -1,0 +1,103 @@
+{
+  "resources": [
+    {
+      "id": "street-community",
+      "name": "街道/居委会社区事务受理服务中心",
+      "actor": "离居民最近的入口，能确认属地、材料、是否需要转区级部门",
+      "domains": ["disabled", "elder", "low_income", "general", "housing", "community"],
+      "tags": ["channel.local-service", "intent.apply-service", "intent.nearby-resource", "intent.locate-authority"],
+      "triggers": ["附近", "社区", "居委", "街道", "老人", "困难", "补贴", "证明", "活动", "无障碍"],
+      "canHelp": ["初筛资格", "转接街道残联/民政/社工站", "提供最近的线下办理点"],
+      "verify": "用所在街道 + 社区事务受理服务中心检索，优先看区政府或街道官网。",
+      "risk": "同城不同街道口径可能不同，电话确认时要记录接线部门和姓名/工号。"
+    },
+    {
+      "id": "disabled-federation",
+      "name": "区残联/街道残联/12385",
+      "actor": "残疾人证、辅具、康复、就业、文体活动和助残项目的核心入口",
+      "domains": ["disabled", "rehab", "assistive", "employment", "activity"],
+      "tags": ["channel.government-department", "issue.disability-service", "issue.assistive-subsidy", "intent.apply-service"],
+      "triggers": ["残疾", "残障", "辅具", "康复", "无障碍", "残疾人证", "残疾人之家", "阳光之家", "助残"],
+      "canHelp": ["确认政策资格", "找到属地服务机构", "转介康复、就业、活动资源"],
+      "verify": "用区名 + 残联 + 具体事项检索，同时拨打 12385 或 12345 核验。",
+      "risk": "公开页面常只写政策，不写微观办理细节；要追问负责科室。"
+    },
+    {
+      "id": "party-mass",
+      "name": "党群服务中心/新时代文明实践站",
+      "actor": "活动、志愿服务、临时帮扶和社区资源连接点",
+      "domains": ["disabled", "elder", "community", "activity", "volunteer"],
+      "tags": ["channel.community", "issue.community-activity", "intent.nearby-resource"],
+      "triggers": ["活动", "志愿", "陪诊", "关爱", "党群", "文明实践", "附近", "社交", "照护"],
+      "canHelp": ["找到附近活动", "连接志愿者", "发现未上平台的社区微资源"],
+      "verify": "用街道名 + 党群服务中心/新时代文明实践站 + 活动检索，电话确认报名方式。",
+      "risk": "活动信息更新快，网页往往滞后，需要二次电话确认。"
+    },
+    {
+      "id": "education-bureau",
+      "name": "区教育局相关业务科室",
+      "actor": "学籍、考试、体育中考、学校管理等教育事项的主管部门",
+      "domains": ["student", "exam", "education", "school"],
+      "tags": ["channel.government-department", "issue.sports-exam", "issue.exam-change", "intent.locate-authority", "intent.policy-consultation"],
+      "triggers": ["中考", "体育", "学校", "教育局", "学籍", "考试", "老师", "项目", "改项目"],
+      "canHelp": ["确认制度依据", "定位主管科室", "要求学校给出书面流程或转办"],
+      "verify": "用区名 + 教育局 + 体育中考/体卫艺科/考试中心检索，找官方电话总机再转接。",
+      "risk": "学校、考试院、教育局科室可能互相转；要问清最终受理主体。"
+    },
+    {
+      "id": "hotline-12345",
+      "name": "12345 政务服务便民热线",
+      "actor": "当找不到主管部门时，用诉求单把问题路由到政府系统内部",
+      "domains": ["general", "education", "disabled", "housing", "transport", "consumer"],
+      "tags": ["channel.hotline", "issue.authority-lookup", "intent.locate-authority", "intent.rights-protection", "intent.policy-consultation"],
+      "triggers": ["不知道找谁", "没人管", "投诉", "咨询", "政府", "部门", "流程", "电话"],
+      "canHelp": ["定位主管部门", "留下工单编号", "获得正式答复路径"],
+      "verify": "提交时要求写明诉求、地点、希望答复的问题，并保存工单编号。",
+      "risk": "诉求写得太泛会被泛泛回复；需要拆成可答复的具体问题。"
+    },
+    {
+      "id": "legal-aid",
+      "name": "法律援助中心/公共法律服务",
+      "actor": "权益受损、劳动、教育、残障歧视、行政争议等问题的法律支持入口",
+      "domains": ["worker", "legal", "rights", "disabled", "education"],
+      "tags": ["channel.legal", "intent.rights-protection", "intent.policy-consultation"],
+      "triggers": ["维权", "违法", "拒绝", "歧视", "仲裁", "合同", "工资", "投诉", "行政复议"],
+      "canHelp": ["判断权利边界", "准备证据", "转介援助律师或调解渠道"],
+      "verify": "用区名 + 公共法律服务中心/法律援助中心检索，或咨询 12348。",
+      "risk": "法律路径和行政咨询路径不同，先做低成本咨询再决定是否升级。"
+    },
+    {
+      "id": "labor-channel",
+      "name": "劳动监察/劳动人事争议仲裁",
+      "actor": "欠薪、社保、违法用工、劳动合同争议的专门渠道",
+      "domains": ["worker", "employment", "legal"],
+      "tags": ["channel.government-department", "issue.wage-arrears", "issue.labor-dispute", "intent.rights-protection"],
+      "triggers": ["工资", "欠薪", "社保", "裁员", "劳动合同", "加班", "仲裁", "劳动监察"],
+      "canHelp": ["判断监察还是仲裁", "列证据清单", "确认属地管辖"],
+      "verify": "用工作地 + 劳动监察/劳动仲裁检索，确认是否按单位注册地或实际工作地受理。",
+      "risk": "时效和证据很重要，先整理合同、工资流水、聊天记录和考勤。"
+    },
+    {
+      "id": "medical-rehab",
+      "name": "社区卫生服务中心/康复机构/医保服务点",
+      "actor": "康复训练、长期照护、慢病、医保结算和转诊的健康入口",
+      "domains": ["disabled", "elder", "rehab", "medical"],
+      "tags": ["channel.healthcare", "issue.rehab-service", "intent.apply-service", "intent.nearby-resource"],
+      "triggers": ["康复", "训练", "医保", "护理", "行动不便", "评估", "医院", "治疗"],
+      "canHelp": ["确认医疗康复路径", "转介社区康复", "核对医保和补贴"],
+      "verify": "用区名 + 社区康复/社区卫生服务中心 + 事项检索，并问是否需要医生评估。",
+      "risk": "公益活动、医疗康复和商业服务容易混在一起，要问清费用和资质。"
+    },
+    {
+      "id": "civil-affairs",
+      "name": "民政救助/社会工作站/慈善超市",
+      "actor": "困难家庭、临时救助、低保、困境儿童、照护压力的社会救助入口",
+      "domains": ["low_income", "elder", "family", "relief", "community"],
+      "tags": ["channel.local-service", "issue.social-assistance", "intent.apply-service"],
+      "triggers": ["困难", "低保", "救助", "临时", "没钱", "照护", "困境", "慈善"],
+      "canHelp": ["确认救助资格", "连接社工", "寻找慈善和公益项目"],
+      "verify": "从街道民政窗口开始，要求说明区级民政或社工站转介路径。",
+      "risk": "救助资格依赖户籍、收入和家庭情况，材料要提前列清。"
+    }
+  ]
+}

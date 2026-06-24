@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "limits": {
+    "maxDepth": 2,
+    "maxExpandedTags": 30,
+    "maxResults": 6,
+    "minimumScore": 16
+  },
+  "matching": {
+    "domainInputWeight": 0.92,
+    "groupInputWeight": 0.95,
+    "aliasMatchWeight": 0.88,
+    "relationDepthDecay": 0.82,
+    "minimumExpandedWeight": 0.28
+  },
+  "scoring": {
+    "directTagWeight": 28,
+    "relatedTagWeight": 18,
+    "keywordWeight": 11,
+    "nameMatchWeight": 9,
+    "textMatchWeight": 4,
+    "tagScoreCap": 72,
+    "keywordScoreCap": 30,
+    "textScoreCap": 18,
+    "verifiedSourceBonus": 4,
+    "stalePenalty": 12
+  },
+  "relationTypeMultipliers": {
+    "broader": 1.0,
+    "handled_in": 0.95,
+    "affects": 0.9,
+    "same_intent": 1.0,
+    "related": 0.82,
+    "often_with": 0.68,
+    "fallback": 0.55
+  },
+  "groupTagMap": {
+    "disabled": "disabled",
+    "student": "student",
+    "elder": "elder",
+    "worker": "worker",
+    "low_income": "low_income",
+    "general": "general"
+  },
+  "extractionRules": [
+    { "pattern": "体育中考|中考体育|体育考试", "tags": [{ "id": "issue.sports-exam", "weight": 1.0 }] },
+    { "pattern": "改项目|换项目|项目变更|更改考试项目", "tags": [{ "id": "issue.exam-change", "weight": 1.0 }] },
+    { "pattern": "残疾人证|残疾人之家|阳光之家|助残服务", "tags": [{ "id": "issue.disability-service", "weight": 1.0 }] },
+    { "pattern": "辅具补贴|辅助器具补贴|辅具申请", "tags": [{ "id": "issue.assistive-subsidy", "weight": 1.0 }] },
+    { "pattern": "社区活动|公益活动|关爱活动", "tags": [{ "id": "issue.community-activity", "weight": 1.0 }] },
+    { "pattern": "欠薪|拖欠.{0,5}工资|不发工资|工资.{0,4}(没发|未发)", "tags": [{ "id": "issue.wage-arrears", "weight": 1.0 }] },
+    { "pattern": "劳动仲裁|劳动监察|劳动合同争议|违法用工", "tags": [{ "id": "issue.labor-dispute", "weight": 1.0 }] },
+    { "pattern": "申请低保|困难救助|临时救助|生活困难", "tags": [{ "id": "issue.social-assistance", "weight": 1.0 }] },
+    { "pattern": "康复服务|康复训练|社区康复", "tags": [{ "id": "issue.rehab-service", "weight": 1.0 }] },
+    { "pattern": "哪个部门管|找谁负责|真正管事的|主管部门", "tags": [{ "id": "issue.authority-lookup", "weight": 1.0 }] },
+    { "pattern": "找谁|哪个部门|谁负责|联系电话|电话", "tags": [{ "id": "intent.locate-authority", "weight": 0.9 }] },
+    { "pattern": "申请|办理|材料|资格", "tags": [{ "id": "intent.apply-service", "weight": 0.85 }] },
+    { "pattern": "附近|最近|周边|地图", "tags": [{ "id": "intent.nearby-resource", "weight": 0.9 }] },
+    { "pattern": "投诉|申诉|维权|仲裁", "tags": [{ "id": "intent.rights-protection", "weight": 0.9 }] },
+    { "pattern": "政策|规定|依据|咨询", "tags": [{ "id": "intent.policy-consultation", "weight": 0.82 }] }
+  ],
+  "stopWords": [
+    "我想",
+    "请问",
+    "怎么办",
+    "如何",
+    "可以",
+    "需要",
+    "有没有",
+    "相关"
+  ]
+}

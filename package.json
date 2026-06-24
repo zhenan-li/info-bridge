@@ -1,0 +1,13 @@
+{
+  "name": "infobridge-mvp",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "inspect-db": "node scripts/inspect-database.js",
+    "test": "node scripts/test-resource-database.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

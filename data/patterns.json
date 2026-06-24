@@ -1,0 +1,54 @@
+{
+  "domainRules": [
+    { "pattern": "残疾|残障|辅具|无障碍|助残|残疾人证|残疾人之家|阳光之家", "domains": ["disabled", "assistive"] },
+    { "pattern": "康复|训练|护理|医保|医院|评估|行动不便", "domains": ["rehab", "medical"] },
+    { "pattern": "中考|体育|学校|教育局|学籍|考试|老师|改项目", "domains": ["student", "education", "exam"] },
+    { "pattern": "工资|欠薪|社保|劳动合同|加班|裁员|劳动仲裁|劳动监察", "domains": ["worker", "employment", "legal"] },
+    { "pattern": "老人|养老|照护|陪诊|长期护理", "domains": ["elder", "medical"] },
+    { "pattern": "低保|困难|救助|慈善|临时救助|没钱|困境", "domains": ["low_income", "relief"] },
+    { "pattern": "投诉|维权|违法|歧视|拒绝|行政复议|法律援助|律师", "domains": ["legal", "rights"] },
+    { "pattern": "附近|社区|街道|居委|党群|志愿|活动", "domains": ["community", "activity"] },
+    { "pattern": "不知道找谁|没人管|哪个部门|管这个|流程|电话|平台", "domains": ["general"] }
+  ],
+  "urgencyRules": [
+    { "level": "高", "pattern": "今天|马上|立刻|急|危险|停药|没地方住|被赶|暴力|自杀|轻生" },
+    { "level": "中", "pattern": "这周|近期|报名|截止|考试|欠薪|投诉|材料" }
+  ],
+  "intentionRules": [
+    { "intention": "定位真正负责的主体", "pattern": "找谁|哪个部门|电话|管这个|联系" },
+    { "intention": "办理或申请一项服务", "pattern": "申请|办理|材料|资格|补贴|改造" },
+    { "intention": "寻找附近可参与资源", "pattern": "活动|附近|参加|训练|课程" },
+    { "intention": "维护权益并形成正式记录", "pattern": "投诉|维权|拒绝|违法|仲裁" }
+  ],
+  "constraintRules": [
+    { "constraint": "入口不清", "pattern": "不知道|不清楚|说不清|找不到|没人" },
+    { "constraint": "距离和可达性重要", "pattern": "附近|行动不便|老人|残疾|残障" },
+    { "constraint": "一线机构可能不是最终主管", "pattern": "学校|公司|平台|医院" },
+    { "constraint": "存在时间压力", "pattern": "截止|考试|今天|马上|近期" },
+    { "constraint": "需要资格和材料核验", "pattern": "材料|资格|证明|户籍|居住证" }
+  ],
+  "missingFactRules": [
+    { "fact": "具体城市、区县、街道或学校/单位所在地", "unless": "上海|北京|广州|深圳|区|县|街道|镇|村|社区" },
+    { "fact": "是否已有残疾人证、类别和等级", "requiresDomain": "disabled", "unless": "残疾人证|等级|肢体|视力|听力|精神|智力" },
+    { "fact": "学生年级、学校、事项发生在哪个考试/学籍环节", "requiresDomain": "student", "unless": "初三|初二|学校|年级|中考" },
+    { "fact": "单位名称、工作地、合同和工资证据", "requiresDomain": "worker", "unless": "公司|单位|合同|工资|社保|工作地" },
+    { "fact": "已经联系过哪些机构、得到过什么答复", "unless": "已经|打过|问过|回复|拒绝|材料" }
+  ],
+  "searchNouns": [
+    { "noun": "体育中考 项目变更", "pattern": "体育中考|中考" },
+    { "noun": "辅具补贴 无障碍改造", "pattern": "辅具|无障碍" },
+    { "noun": "劳动维权 欠薪", "pattern": "欠薪|工资" }
+  ],
+  "domainSearchNouns": {
+    "disabled": "助残服务",
+    "elder": "养老照护",
+    "worker": "劳动维权"
+  },
+  "mapRules": [
+    { "pattern": "残疾|残障|辅具|无障碍|康复", "domains": ["disabled"], "queries": ["残疾人之家", "阳光之家", "残联", "社区康复"] },
+    { "pattern": "党群|活动|志愿|附近|社区", "domains": ["community"], "queries": ["党群服务中心", "新时代文明实践站", "社区事务受理服务中心"] },
+    { "pattern": "教育|学校|中考|体育", "domains": ["education"], "queries": ["教育局", "招生考试中心"] },
+    { "pattern": "法律|维权|仲裁|工资|欠薪", "domains": ["legal"], "queries": ["公共法律服务中心", "法律援助中心", "劳动仲裁"] }
+  ],
+  "fallbackMapQueries": ["社区事务受理服务中心", "党群服务中心"]
+}
