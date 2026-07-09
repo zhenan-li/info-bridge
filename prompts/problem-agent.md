@@ -28,6 +28,7 @@ JSON 字段：
     }
   ],
   "steps": ["下一步行动"],
+  "takeawayChecklist": ["用户可以复制带走的核验、联系、记录清单，5 到 7 项，每项一句话"],
   "queries": ["搜索词"],
   "sessionSummaryUpdate": "压缩后的会话上下文，220 字以内",
   "modelNote": "不确定性说明"

@@ -45,13 +45,19 @@ export async function analyzeWithModel({ problem, place, selectedGroup, fallback
 }
 
 export async function callChatCompletion(settings, messages, options = {}) {
+  if (!options.skipModelCheck) {
+    await ensureModelReady(settings, {
+      timeoutSec: options.modelCheckTimeoutSec || settings.modelCheckTimeoutSec
+    });
+  }
   const transport = resolveTransport(settings);
   const payload = {
     model: settings.modelName,
     messages,
-    temperature: settings.temperature,
+    temperature: options.temperature ?? settings.temperature,
     max_tokens: options.maxTokens || settings.maxTokens,
-    stream: false
+    stream: false,
+    ...(options.payloadExtras || {})
   };
   const request = transport === "proxy" ? buildProxyChatRequest(settings, payload) : buildDirectChatRequest(settings, payload);
   const controller = new AbortController();
@@ -65,12 +71,18 @@ export async function callChatCompletion(settings, messages, options = {}) {
     }
     const data = await response.json();
     const message = data?.choices?.[0]?.message || {};
-    const content = message.content || "";
-    if (!content.trim()) {
-      const reasoning = message.reasoning_content ? ` reasoning_content 长度 ${message.reasoning_content.length}` : "";
+    const content = String(message.content || "").trim();
+    const reasoningContent = String(message.reasoning_content || "").trim();
+    const effectiveContent = content || (options.allowReasoningContent ? reasoningContent : "");
+    if (!effectiveContent) {
+      const reasoning = reasoningContent ? ` reasoning_content 长度 ${reasoningContent.length}` : "";
       throw new Error(`模型响应没有 message.content。${reasoning}`);
     }
-    return { content, raw: data };
+    return {
+      content: effectiveContent,
+      raw: data,
+      usedReasoningContent: !content && Boolean(reasoningContent)
+    };
   } catch (error) {
     if (error.name === "AbortError") throw new Error("请求超时。模型可能仍在生成，请调大 Timeout 秒，或降低 Max tokens。");
     throw normalizeFetchError(error, transport);
@@ -79,18 +91,36 @@ export async function callChatCompletion(settings, messages, options = {}) {
   }
 }
 
-export async function fetchModels(settings) {
+export async function fetchModels(settings, options = {}) {
   const transport = resolveTransport(settings);
   const request = transport === "proxy" ? buildProxyModelsRequest(settings) : buildDirectModelsRequest(settings);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    Number(options.timeoutSec ?? settings.modelCheckTimeoutSec) * 1000
+  );
   try {
-    const response = await fetch(request.url, request.options);
+    const response = await fetch(request.url, { ...request.options, signal: controller.signal });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}：${await response.text()}`);
     const data = await response.json();
     if (!Array.isArray(data?.data)) throw new Error("模型服务没有返回 data 数组");
     return data.data.map((model) => model.id).filter(Boolean);
   } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("模型在线检查超时。请确认 LM Studio 已启动并加载模型。");
+    }
     throw normalizeFetchError(error, transport);
+  } finally {
+    window.clearTimeout(timeout);
   }
+}
+
+export async function ensureModelReady(settings, options = {}) {
+  const models = await fetchModels(settings, options);
+  if (!models.includes(settings.modelName)) {
+    throw new Error(`所选模型未在线或未加载：${settings.modelName}`);
+  }
+  return models;
 }
 
 export function parseModelJson(content) {
@@ -104,7 +134,7 @@ export function parseModelJson(content) {
     if (parsed) return { ok: true, value: parsed };
   }
 
-  const balanced = extractFirstJsonObject(cleaned);
+  const balanced = extractFirstJsonValue(cleaned);
   if (balanced) {
     const parsed = tryParseJson(repairJson(balanced));
     if (parsed) return { ok: true, value: parsed };
@@ -125,6 +155,7 @@ function normalizeModelAnalysis(modelData, fallback, settings, externalContext, 
     missingFacts: pickArray(modelData.missingFacts, fallback.missingFacts).slice(0, 6),
     paths: normalizeModelPaths(modelData.paths, fallback.paths),
     steps: pickArray(modelData.steps, fallback.steps).slice(0, 8),
+    takeawayChecklist: pickChecklist(modelData.takeawayChecklist ?? modelData.checklist, fallback.takeawayChecklist).slice(0, 8),
     queries: pickArray(modelData.queries, fallback.queries).slice(0, 8),
     webResults: externalContext.web,
     mapResults: externalContext.map,
@@ -166,6 +197,7 @@ function compactFallback(fallback) {
       reasons: path.reasons
     })),
     steps: fallback.steps,
+    takeawayChecklist: fallback.takeawayChecklist,
     queries: fallback.queries
   };
 }
@@ -246,19 +278,26 @@ function buildModelsUrl(baseUrl) {
 }
 
 function stripThinking(text) {
-  return String(text).replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^\s*json\s*/i, "");
+  return String(text)
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/^\s*<\/think>/i, "")
+    .replace(/^\s*json\s*/i, "");
 }
 
-function extractFirstJsonObject(text) {
+function extractFirstJsonValue(text) {
   let start = -1;
   let depth = 0;
   let inString = false;
   let escaped = false;
+  let opener = "";
+  let closer = "";
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
     if (start === -1) {
-      if (char === "{") {
+      if (char === "{" || char === "[") {
         start = index;
+        opener = char;
+        closer = char === "{" ? "}" : "]";
         depth = 1;
       }
       continue;
@@ -276,8 +315,8 @@ function extractFirstJsonObject(text) {
       continue;
     }
     if (inString) continue;
-    if (char === "{") depth += 1;
-    if (char === "}") depth -= 1;
+    if (char === opener) depth += 1;
+    if (char === closer) depth -= 1;
     if (depth === 0) return text.slice(start, index + 1);
   }
   return "";
@@ -302,6 +341,20 @@ function pickString(value, fallback) {
 function pickArray(value, fallback) {
   if (!Array.isArray(value)) return fallback;
   const cleaned = value.map((item) => String(item).trim()).filter(Boolean);
+  return cleaned.length ? cleaned : fallback;
+}
+
+function pickChecklist(value, fallback) {
+  if (!Array.isArray(value)) return fallback;
+  const cleaned = value
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (item && typeof item === "object") {
+        return pickString(item.text, pickString(item.item, pickString(item.label, "")));
+      }
+      return "";
+    })
+    .filter(Boolean);
   return cleaned.length ? cleaned : fallback;
 }
 

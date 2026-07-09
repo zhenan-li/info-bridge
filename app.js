@@ -1,8 +1,11 @@
 import { analyzeWithModel, callChatCompletion, fetchModels } from "./src/ai.js";
 import { loadAppConfig } from "./src/config.js";
+import { createAnalysisLogger, summarizeAnalysisForLog, summarizeExternalContextForLog } from "./src/debug-log.js";
 import { collectExternalContext, searchResourceDatabase } from "./src/external-tools.js";
 import { createRulesEngine } from "./src/rules.js";
 import { createStore } from "./src/store.js";
+import { selectTagsWithModel } from "./src/tag-planner.mjs";
+import { evaluateRuleRetrieval } from "./src/tag-planner-policy.mjs";
 import { createUi } from "./src/ui.js";
 
 let config;
@@ -95,23 +98,34 @@ async function runAnalysis() {
   }
 
   const settings = readCurrentSettings();
+  const logger = createAnalysisLogger(input, settings);
   store.saveSettings(settings);
   let fallback = rules.analyzeProblem(input.problem, input.place, input.selectedGroup);
+  logger.log("rules.initial_analysis", summarizeAnalysisForLog(fallback));
   let externalContext = { web: [], map: [], errors: [] };
 
   ui.setBusy(ui.els.run, true, "分析中");
   ui.setStatus("正在检索本地资源数据库", "loading");
 
   try {
-    const retrieval = await searchResourceDatabase(
-      input.problem,
-      input.place,
-      input.selectedGroup,
-      fallback.domains
-    );
+    const retrieval = await retrieveResources(input, fallback, settings, logger);
+    if (retrieval.tagSelection?.warning) {
+      externalContext.errors.push(retrieval.tagSelection.warning);
+    }
+    logger.log("resource.retrieval.result", {
+      strategy: retrieval.strategy,
+      tagMode: retrieval.tagMode,
+      matchedTags: retrieval.matchedTags,
+      expandedTags: retrieval.expandedTags,
+      diagnostics: retrieval.diagnostics,
+      results: retrieval.results,
+      tagSelection: retrieval.tagSelection
+    });
     fallback = rules.applyResourceRetrieval(fallback, retrieval);
+    logger.log("rules.after_resource_retrieval", summarizeAnalysisForLog(fallback));
   } catch (error) {
     externalContext.errors.push(`SQLite 标签检索失败：${error.message}`);
+    logger.log("resource.retrieval.error", { error: error.message });
   }
 
   ui.setStatus("正在准备外部线索", "loading");
@@ -122,8 +136,10 @@ async function runAnalysis() {
       ...collected,
       errors: [...externalContext.errors, ...(collected.errors || [])]
     };
+    logger.log("external_context.collected", summarizeExternalContextForLog(externalContext));
   } catch (error) {
     externalContext.errors.push(error.message);
+    logger.log("external_context.error", { error: error.message });
   }
 
   if (settings.analysisMode === "local-only") {
@@ -132,9 +148,10 @@ async function runAnalysis() {
       source: fallback.retrievalStrategy ? "SQLite 标签检索 + 本地拆解" : "本地规则",
       webResults: externalContext.web,
       mapResults: externalContext.map,
-      modelNote: "当前使用本地规则模式，未调用大模型。"
+      modelNote: "当前未调用解决方案分析大模型；数据库标签选择是否调用模型由“数据库标签选择”设置独立决定。"
     };
-    finishAnalysis(input.problem, analysis, "本地规则已完成", "ready");
+    logger.log("analysis.final.local_only", summarizeAnalysisForLog(analysis));
+    finishAnalysis(input.problem, analysis, "数据库检索已完成", "ready");
     ui.setBusy(ui.els.run, false, "拆解并找路径");
     return;
   }
@@ -142,6 +159,12 @@ async function runAnalysis() {
   ui.setStatus("大模型正在拆解问题", "loading");
 
   try {
+    logger.log("llm.analysis.request_prepared", {
+      modelName: settings.modelName,
+      externalContext: summarizeExternalContextForLog(externalContext),
+      fallback: summarizeAnalysisForLog(fallback),
+      candidateResourceCount: fallback.paths.length
+    });
     const analysis = await analyzeWithModel({
       problem: input.problem,
       place: input.place,
@@ -162,6 +185,11 @@ async function runAnalysis() {
       })),
       prompt: config.prompts.problemAgent
     });
+    logger.log("llm.analysis.raw_output", {
+      rawModelText: analysis.rawModelText || "",
+      parseWarning: analysis.parseWarning || false
+    });
+    logger.log("llm.analysis.normalized_output", summarizeAnalysisForLog(analysis));
     finishAnalysis(input.problem, analysis, analysis.parseWarning ? "模型返回已诊断" : "大模型分析完成", analysis.parseWarning ? "error" : "ready");
   } catch (error) {
     const analysis = {
@@ -175,10 +203,173 @@ async function runAnalysis() {
       mapResults: externalContext.map,
       modelNote: `大模型请求失败：${error.message}`
     };
+    logger.log("llm.analysis.error", { error: error.message });
+    logger.log("analysis.final.llm_error_fallback", summarizeAnalysisForLog(analysis));
     finishAnalysis(input.problem, analysis, settings.analysisMode === "llm-only" ? "大模型失败" : "已用本地规则兜底", "error");
   } finally {
     ui.setBusy(ui.els.run, false, "拆解并找路径");
   }
+}
+
+async function retrieveResources(input, fallback, settings, logger) {
+  const common = [input.problem, input.place, input.selectedGroup, fallback.domains];
+  if (settings.tagSearchMode === "rules") {
+    logger?.log("tag_selection.rules_only", { reason: "settings.tagSearchMode=rules" });
+    const retrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+    return {
+      ...retrieval,
+      tagSelection: {
+        requestedMode: "rules",
+        effectiveMode: "rules",
+        usedLlm: false,
+        autoReasons: []
+      }
+    };
+  }
+
+  if (settings.tagSearchMode === "llm") {
+    ui.setStatus("大模型正在从标签池选词", "loading");
+    try {
+      logger?.log("llm.tag_selection.request", {
+        mode: "llm",
+        modelName: settings.modelName,
+        problem: input.problem,
+        place: input.place,
+        selectedGroup: input.selectedGroup
+      });
+      const plan = await runTagPlanner(input, settings);
+      logger?.log("llm.tag_selection.output", {
+        tags: plan.tags,
+        summary: plan.summary,
+        parseWarning: plan.parseWarning || null,
+        rawModelText: plan.rawModelText
+      });
+      const retrieval = await searchResourceDatabase(...common, {
+        tagMode: "llm",
+        providedTags: plan.tags
+      });
+      return {
+        ...retrieval,
+        tagSelection: {
+          requestedMode: "llm",
+          effectiveMode: getTagSelectionEffectiveMode("llm", plan),
+          usedLlm: true,
+          autoReasons: [],
+          llmSummary: plan.summary,
+          rawModelText: plan.rawModelText,
+          warning: plan.parseWarning || ""
+        }
+      };
+    } catch (error) {
+      logger?.log("llm.tag_selection.error", {
+        mode: "llm",
+        error: error.message,
+        rawModelText: error.rawModelText || ""
+      });
+      const retrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+      return {
+        ...retrieval,
+        tagSelection: {
+          requestedMode: "llm",
+          effectiveMode: "rules-fallback",
+          usedLlm: false,
+          autoReasons: [],
+          warning: `LLM 标签选择失败，已使用规则兜底：${error.message}`,
+          rawModelText: error.rawModelText || ""
+        }
+      };
+    }
+  }
+
+  const ruleRetrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+  const decision = evaluateRuleRetrieval(input.problem, ruleRetrieval, config.tagPlanner);
+  logger?.log("tag_selection.auto_rule_pass", {
+    decision,
+    diagnostics: ruleRetrieval.diagnostics,
+    matchedTags: ruleRetrieval.matchedTags,
+    results: ruleRetrieval.results
+  });
+  if (!decision.useLlm) {
+    return {
+      ...ruleRetrieval,
+      tagSelection: {
+        requestedMode: "auto",
+        effectiveMode: "rules",
+        usedLlm: false,
+        autoReasons: []
+      }
+    };
+  }
+
+  ui.setStatus("规则匹配不足，正在调用大模型补充标签", "loading");
+  try {
+    logger?.log("llm.tag_selection.request", {
+      mode: "auto",
+      modelName: settings.modelName,
+      reasons: decision.reasons,
+      problem: input.problem,
+      place: input.place,
+      selectedGroup: input.selectedGroup
+    });
+    const plan = await runTagPlanner(input, settings);
+    logger?.log("llm.tag_selection.output", {
+      tags: plan.tags,
+      summary: plan.summary,
+      parseWarning: plan.parseWarning || null,
+      rawModelText: plan.rawModelText
+    });
+    const retrieval = await searchResourceDatabase(...common, {
+      tagMode: "combined",
+      providedTags: plan.tags
+    });
+      return {
+        ...retrieval,
+        tagSelection: {
+          requestedMode: "auto",
+          effectiveMode: getTagSelectionEffectiveMode("combined", plan),
+          usedLlm: true,
+          autoReasons: decision.reasons,
+        llmSummary: plan.summary,
+        rawModelText: plan.rawModelText,
+        warning: plan.parseWarning || ""
+      }
+    };
+  } catch (error) {
+    logger?.log("llm.tag_selection.error", {
+      mode: "auto",
+      error: error.message,
+      rawModelText: error.rawModelText || ""
+    });
+    return {
+      ...ruleRetrieval,
+      tagSelection: {
+        requestedMode: "auto",
+        effectiveMode: "rules-fallback",
+        usedLlm: false,
+        autoReasons: decision.reasons,
+        warning: `自动补充标签失败，已保留规则结果：${error.message}`,
+        rawModelText: error.rawModelText || ""
+      }
+    };
+  }
+}
+
+function runTagPlanner(input, settings) {
+  return selectTagsWithModel({
+    problem: input.problem,
+    place: input.place,
+    selectedGroup: input.selectedGroup,
+    settings,
+    tagCatalog: config.tagCatalog,
+    plannerConfig: config.tagPlanner,
+    prompt: config.prompts.tagSelector,
+    session: store.getActiveSession(),
+    memories: store.getMemories()
+  });
+}
+
+function getTagSelectionEffectiveMode(defaultMode, plan) {
+  return plan?.fallbackMode === "text-mentions" ? "text-fallback" : defaultMode;
 }
 
 function finishAnalysis(problem, analysis, statusText, statusState) {

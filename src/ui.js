@@ -20,6 +20,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     timeoutSec: $("#timeoutSec"),
     mapRadius: $("#mapRadius"),
     transportMode: $("#transportMode"),
+    tagSearchMode: $("#tagSearchMode"),
     analysisMode: $("#analysisMode"),
     useWebSearch: $("#useWebSearch"),
     useMapSearch: $("#useMapSearch"),
@@ -31,6 +32,8 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     summaryTitle: $("#summaryTitle"),
     facts: $("#facts"),
     paths: $("#paths"),
+    takeawayChecklist: $("#takeawayChecklist"),
+    copyChecklist: $("#copyChecklist"),
     steps: $("#steps"),
     questions: $("#questions"),
     queries: $("#queries"),
@@ -72,6 +75,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     els.saveSettings.addEventListener("click", callbacks.onSaveSettings);
     els.loadModels.addEventListener("click", callbacks.onLoadModels);
     els.testConnection.addEventListener("click", callbacks.onTestConnection);
+    els.copyChecklist.addEventListener("click", copyChecklist);
     els.modelSelect.addEventListener("change", callbacks.onModelSelect);
     els.sessionSelect.addEventListener("change", () => callbacks.onSelectSession(els.sessionSelect.value));
     els.newSession.addEventListener("click", callbacks.onNewSession);
@@ -102,8 +106,10 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
       temperature: clampNumber(Number(els.temperature?.value ?? storedSettings.temperature), 0, 1.5, defaultSettings.temperature),
       maxTokens: Math.round(clampNumber(Number(els.maxTokens?.value ?? storedSettings.maxTokens), 300, 4096, defaultSettings.maxTokens)),
       timeoutSec: Math.round(clampNumber(Number(els.timeoutSec?.value ?? storedSettings.timeoutSec), 30, 300, defaultSettings.timeoutSec)),
+      modelCheckTimeoutSec: Number(storedSettings.modelCheckTimeoutSec ?? defaultSettings.modelCheckTimeoutSec),
       mapRadius: Math.round(clampNumber(Number(els.mapRadius?.value ?? storedSettings.mapRadius), 500, 20000, defaultSettings.mapRadius)),
       transportMode: els.transportMode?.value || storedSettings.transportMode || defaultSettings.transportMode,
+      tagSearchMode: els.tagSearchMode?.value || storedSettings.tagSearchMode || defaultSettings.tagSearchMode,
       analysisMode: els.analysisMode?.value || storedSettings.analysisMode || defaultSettings.analysisMode,
       useWebSearch: els.useWebSearch ? els.useWebSearch.checked : storedSettings.useWebSearch ?? defaultSettings.useWebSearch,
       useMapSearch: els.useMapSearch ? els.useMapSearch.checked : storedSettings.useMapSearch ?? defaultSettings.useMapSearch
@@ -120,6 +126,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     els.timeoutSec.value = settings.timeoutSec;
     els.mapRadius.value = settings.mapRadius;
     els.transportMode.value = settings.transportMode;
+    els.tagSearchMode.value = settings.tagSearchMode || defaultSettings.tagSearchMode;
     els.analysisMode.value = settings.analysisMode;
     els.useWebSearch.checked = settings.useWebSearch;
     els.useMapSearch.checked = settings.useMapSearch;
@@ -139,6 +146,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     els.sourceBadge.textContent = analysis.source || "本地规则";
     renderFacts(analysis, activeSession);
     renderPaths(analysis.paths);
+    renderTakeawayChecklist(analysis.takeawayChecklist);
     renderList(els.steps, analysis.steps);
     renderList(els.questions, analysis.missingFacts.length ? analysis.missingFacts : ["当前信息足够开始第一轮核验"]);
     renderQueries(analysis.queries);
@@ -158,6 +166,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
       ["对象", groupLabels[analysis.group] || analysis.group],
       ["地点", analysis.place],
       ["问题域", analysis.domains.map((domain) => domainLabels[domain] || domain).join(" / ")],
+      ["标签选择", formatTagSelection(analysis.tagSelection)],
       ["直接标签", formatTagLabels(analysis.matchedTags)],
       ["关联扩展", formatTagLabels(analysis.expandedTags)],
       ["紧急度", analysis.urgency],
@@ -176,8 +185,31 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     if (!Array.isArray(tags) || !tags.length) return "未记录";
     return tags
       .slice(0, 6)
-      .map((tag) => `${tag.label || tag.id}${tag.direct === false ? `(${Math.round(Number(tag.weight || 0) * 100)}%)` : ""}`)
+      .map((tag) => {
+        const sources = new Set(tag.sources || []);
+        const source = sources.has("llm")
+          ? sources.size > 1 ? "规则+LLM" : "LLM"
+          : tag.direct === false ? "关联" : "规则";
+        return `${tag.label || tag.id}[${source} ${Math.round(Number(tag.weight || 0) * 100)}%]`;
+      })
       .join(" / ");
+  }
+
+  function formatTagSelection(selection) {
+    if (!selection) return "纯规则";
+    const labels = {
+      rules: "纯规则",
+      llm: "纯 LLM",
+      combined: "规则 + LLM",
+      "rules-fallback": "LLM 失败，规则兜底",
+      "text-fallback": "文本兜底规则匹配"
+    };
+    const base = labels[selection.effectiveMode] || selection.effectiveMode || "纯规则";
+    const reason = selection.autoReasons?.length ? `；${selection.autoReasons.join("、")}` : "";
+    const summaryLabel = selection.effectiveMode === "text-fallback" ? "说明" : "LLM摘要";
+    const summary = selection.llmSummary ? `；${summaryLabel}：${selection.llmSummary}` : "";
+    const warning = selection.warning ? `；${selection.warning}` : "";
+    return `${base}${reason}${summary}${warning}`;
   }
 
   function renderPaths(paths) {
@@ -212,6 +244,47 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
       .join("");
   }
 
+  function renderTakeawayChecklist(items) {
+    const checklist = normalizeChecklist(items);
+    els.copyChecklist.disabled = !checklist.length;
+    els.copyChecklist.textContent = "复制清单";
+    els.copyChecklist.dataset.checklist = checklist.map((item) => `- [ ] ${item}`).join("\n");
+
+    if (!checklist.length) {
+      els.takeawayChecklist.innerHTML = `<p class="muted">暂无可带走清单。</p>`;
+      return;
+    }
+
+    els.takeawayChecklist.innerHTML = checklist
+      .map(
+        (item, index) => `
+          <label class="takeaway-item">
+            <input type="checkbox" aria-label="完成清单第 ${index + 1} 项" />
+            <span>${escapeHtml(item)}</span>
+          </label>
+        `
+      )
+      .join("");
+  }
+
+  function normalizeChecklist(items) {
+    if (!Array.isArray(items)) return [];
+    return [...new Set(items.map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 8);
+  }
+
+  async function copyChecklist() {
+    const text = els.copyChecklist.dataset.checklist || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      els.copyChecklist.textContent = "已复制";
+      window.setTimeout(() => (els.copyChecklist.textContent = "复制清单"), 1200);
+    } catch {
+      els.copyChecklist.textContent = "未复制";
+      window.setTimeout(() => (els.copyChecklist.textContent = "复制清单"), 1200);
+    }
+  }
+
   function renderList(container, items) {
     container.innerHTML = items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
   }
@@ -220,7 +293,7 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
     els.queries.innerHTML = queries
       .map((query) => `<div class="query"><code>${escapeHtml(query)}</code><button class="copy-button" type="button" data-copy="${escapeAttribute(query)}">复制</button></div>`)
       .join("");
-    $$(".copy-button").forEach((button) => {
+    els.queries.querySelectorAll(".copy-button").forEach((button) => {
       button.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(button.dataset.copy);
@@ -260,9 +333,13 @@ export function createUi({ defaultSettings, domainLabels, groupLabels }) {
       els.modelNoteSection.classList.add("hidden");
       els.modelNote.textContent = "";
     }
-    if (analysis.parseWarning || analysis.rawModelText) {
+    const tagPlannerRaw = analysis.tagSelection?.rawModelText
+      ? `【标签选择器原文】\n${analysis.tagSelection.rawModelText}`
+      : "";
+    const rawText = analysis.rawModelText || tagPlannerRaw;
+    if (analysis.parseWarning || rawText) {
       els.rawModelSection.classList.remove("hidden");
-      els.rawModelText.textContent = analysis.rawModelText || "";
+      els.rawModelText.textContent = rawText;
     } else {
       els.rawModelSection.classList.add("hidden");
       els.rawModelText.textContent = "";

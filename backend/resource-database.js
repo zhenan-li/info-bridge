@@ -257,11 +257,26 @@ class ResourceDatabase {
     }));
   }
 
-  search({ problem, place = "", selectedGroup = "auto", domains = [], limit }) {
+  search({
+    problem,
+    place = "",
+    selectedGroup = "auto",
+    domains = [],
+    limit,
+    tagMode = "rules",
+    providedTags = []
+  }) {
     const normalizedProblem = normalizeText(problem);
     if (!normalizedProblem) throw new Error("problem is required");
 
-    const directTags = this.extractTags(normalizedProblem, selectedGroup, domains);
+    const normalizedTagMode = ["rules", "llm", "combined"].includes(tagMode) ? tagMode : "rules";
+    const directTags = this.extractTags(
+      normalizedProblem,
+      selectedGroup,
+      domains,
+      normalizedTagMode,
+      providedTags
+    );
     const expandedTags = this.expandTags(directTags);
     const keywordMatches = this.db
       .prepare("SELECT resource_id, keyword, weight FROM resource_keywords WHERE instr(?, keyword) > 0")
@@ -308,23 +323,26 @@ class ResourceDatabase {
     let results = scored.filter((resource) => resource.score >= minimumScore).slice(0, resultLimit);
     if (!results.length && scored.length) results = scored.slice(0, Math.min(2, resultLimit));
 
+    const matchedTags = serializeTags(directTags, this.tags);
     return {
-      strategy: "sqlite-tag-relations",
+      strategy: `sqlite-tag-relations:${normalizedTagMode}`,
+      tagMode: normalizedTagMode,
       place,
-      matchedTags: serializeTags(directTags, this.tags),
+      matchedTags,
       expandedTags: serializeTags(
         new Map([...expandedTags].filter(([id]) => !directTags.has(id))),
         this.tags
       ),
-      results
+      results,
+      diagnostics: buildDiagnostics(matchedTags, results)
     };
   }
 
-  extractTags(problem, selectedGroup, domains) {
+  extractTags(problem, selectedGroup, domains, tagMode, providedTags) {
     const tags = new Map();
     const matching = this.searchRules.matching || {};
 
-    const addTag = (id, weight, source, term = "") => {
+    const addTag = (id, weight, source, term = "", explanation = "") => {
       if (!this.tags.has(id)) return;
       const existing = tags.get(id);
       const next = {
@@ -332,29 +350,46 @@ class ResourceDatabase {
         weight: Math.max(existing?.weight || 0, clamp01(weight)),
         direct: true,
         sources: new Set(existing?.sources || []),
-        terms: new Set(existing?.terms || [])
+        terms: new Set(existing?.terms || []),
+        explanations: new Set(existing?.explanations || [])
       };
       next.sources.add(source);
       if (term) next.terms.add(term);
+      if (explanation) next.explanations.add(explanation);
       tags.set(id, next);
     };
 
-    for (const domain of domains || []) {
-      addTag(domain, matching.domainInputWeight ?? 0.92, "problem-domain");
+    if (tagMode !== "llm") {
+      for (const domain of domains || []) {
+        addTag(domain, matching.domainInputWeight ?? 0.92, "problem-domain");
+      }
+
+      const groupTag = this.searchRules.groupTagMap?.[selectedGroup];
+      if (groupTag) addTag(groupTag, matching.groupInputWeight ?? 0.95, "selected-group");
+
+      for (const rule of this.compiledExtractionRules) {
+        const match = problem.match(rule.regex);
+        if (!match) continue;
+        for (const tag of rule.tags || []) addTag(tag.id, tag.weight ?? 1, "rule", match[0]);
+      }
+
+      for (const alias of this.aliases) {
+        if (alias.normalized_alias.length < 2 || !problem.includes(alias.normalized_alias)) continue;
+        addTag(alias.tag_id, matching.aliasMatchWeight ?? 0.88, "alias", alias.alias);
+      }
     }
 
-    const groupTag = this.searchRules.groupTagMap?.[selectedGroup];
-    if (groupTag) addTag(groupTag, matching.groupInputWeight ?? 0.95, "selected-group");
-
-    for (const rule of this.compiledExtractionRules) {
-      const match = problem.match(rule.regex);
-      if (!match) continue;
-      for (const tag of rule.tags || []) addTag(tag.id, tag.weight ?? 1, "rule", match[0]);
-    }
-
-    for (const alias of this.aliases) {
-      if (alias.normalized_alias.length < 2 || !problem.includes(alias.normalized_alias)) continue;
-      addTag(alias.tag_id, matching.aliasMatchWeight ?? 0.88, "alias", alias.alias);
+    if (tagMode !== "rules") {
+      for (const tag of providedTags || []) {
+        const source = tag.source === "rule" ? "rule" : "llm";
+        addTag(
+          String(tag.id || ""),
+          Number(tag.confidence ?? tag.weight ?? 0.7),
+          source,
+          "",
+          String(tag.reason || "").trim().slice(0, 100)
+        );
+      }
     }
 
     if (!tags.size) addTag("general", 0.7, "fallback");
@@ -372,7 +407,13 @@ class ResourceDatabase {
     const queue = [];
 
     for (const [id, tag] of directTags) {
-      expanded.set(id, { ...tag, sources: new Set(tag.sources), terms: new Set(tag.terms), depth: 0 });
+      expanded.set(id, {
+        ...tag,
+        sources: new Set(tag.sources),
+        terms: new Set(tag.terms),
+        explanations: new Set(tag.explanations),
+        depth: 0
+      });
       queue.push({ id, weight: tag.weight, depth: 0 });
     }
 
@@ -392,6 +433,7 @@ class ResourceDatabase {
           direct: directTags.has(relation.target_tag_id),
           sources: new Set([`relation:${relation.relation_type}`]),
           terms: new Set(),
+          explanations: new Set(),
           depth: current.depth + 1,
           via: current.id
         });
@@ -475,7 +517,7 @@ class ResourceDatabase {
       tagScore += unitWeight * Number(resourceTag.weight) * queryTag.weight;
       reasons.push(
         queryTag.direct
-          ? `直接标签：${resourceTag.label}`
+          ? `${formatDirectTagSource(queryTag.sources)}：${resourceTag.label}`
           : `关联标签：${resourceTag.label}（由${this.tags.get(queryTag.via)?.label || queryTag.via || "相关标签"}传播，权重${queryTag.weight.toFixed(2)}）`
       );
     }
@@ -560,7 +602,9 @@ function normalizeText(value) {
 }
 
 function clamp01(value) {
-  return Math.max(0, Math.min(1, Number(value ?? 1)));
+  const number = Number(value ?? 1);
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(0, Math.min(1, number));
 }
 
 function groupBy(items, keyFn) {
@@ -583,8 +627,33 @@ function serializeTags(tagMap, tags) {
       weight: Number(tag.weight.toFixed(3)),
       direct: Boolean(tag.direct),
       via: tag.via || null,
-      sources: [...(tag.sources || [])]
+      sources: [...(tag.sources || [])],
+      explanations: [...(tag.explanations || [])]
     }));
+}
+
+function buildDiagnostics(matchedTags, results) {
+  const specificTags = matchedTags.filter((tag) => tag.category === "issue" || tag.category === "intent");
+  const topScore = Number(results[0]?.score || 0);
+  const secondScore = Number(results[1]?.score || 0);
+  return {
+    directTagCount: matchedTags.length,
+    specificTagCount: specificTags.length,
+    issueTagCount: specificTags.filter((tag) => tag.category === "issue").length,
+    intentTagCount: specificTags.filter((tag) => tag.category === "intent").length,
+    resultCount: results.length,
+    topScore,
+    scoreGap: results.length > 1 ? topScore - secondScore : topScore
+  };
+}
+
+function formatDirectTagSource(sources) {
+  const sourceSet = new Set(sources || []);
+  const hasLlm = sourceSet.has("llm");
+  const hasRule = ["rule", "alias", "problem-domain", "selected-group"].some((source) => sourceSet.has(source));
+  if (hasLlm && hasRule) return "规则+LLM标签";
+  if (hasLlm) return "LLM标签";
+  return "直接标签";
 }
 
 function buildFuzzyTerms(problem, directTags, tags, stopWords) {

@@ -33,7 +33,7 @@ export async function collectExternalContext(problem, place, fallback, settings,
   return context;
 }
 
-export async function searchResourceDatabase(problem, place, selectedGroup, domains) {
+export async function searchResourceDatabase(problem, place, selectedGroup, domains, options = {}) {
   const response = await fetch("/api/resource-search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -42,6 +42,8 @@ export async function searchResourceDatabase(problem, place, selectedGroup, doma
       place,
       selectedGroup,
       domains,
+      tagMode: options.tagMode || "rules",
+      providedTags: options.providedTags || [],
       limit: 6
     })
   });

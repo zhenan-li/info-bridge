@@ -5,9 +5,11 @@ const { ResourceDatabase } = require("./backend/resource-database");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 4173);
-const DEFAULT_LLM_BASE_URL = process.env.INFOBRIDGE_LLM_BASE_URL || "http://192.168.153.1:1234";
+const DEFAULT_LLM_BASE_URL = process.env.INFOBRIDGE_LLM_BASE_URL || "http://127.0.0.1:1234";
 const PUBLIC_DIR = __dirname;
 const PUBLIC_DIR_PREFIX = `${PUBLIC_DIR}${path.sep}`;
+const LOG_DIR = path.join(PUBLIC_DIR, "logs");
+const DEBUG_LOG_FILE = path.join(LOG_DIR, "infobridge-debug.jsonl");
 const resourceDatabase = new ResourceDatabase({
   databasePath: path.join(PUBLIC_DIR, "data", "infobridge.sqlite"),
   resourcesPath: path.join(PUBLIC_DIR, "data", "resources.json"),
@@ -19,6 +21,7 @@ const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
   ".txt": "text/plain; charset=utf-8"
@@ -48,6 +51,11 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/chat/completions" && req.method === "POST") {
       await proxyChatCompletion(req, res);
+      return;
+    }
+
+    if (url.pathname === "/api/analysis-log" && req.method === "POST") {
+      await handleAnalysisLog(req, res);
       return;
     }
 
@@ -109,15 +117,49 @@ async function proxyChatCompletion(req, res) {
   const body = await readJson(req);
   const baseUrl = sanitizeBaseUrl(body.baseUrl || DEFAULT_LLM_BASE_URL);
   const upstreamUrl = buildChatCompletionUrl(baseUrl);
-  const response = await fetch(upstreamUrl, {
-    method: "POST",
-    headers: {
-      ...buildUpstreamHeaders(body.apiKey),
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body.payload || {})
+  const requestId = createRequestId("llm");
+  const startedAt = Date.now();
+  writeDebugLog("llm.proxy.request", {
+    requestId,
+    baseUrl,
+    upstreamUrl,
+    payload: sanitizeForLog(body.payload || {})
   });
-  await pipeUpstreamJson(response, res);
+
+  try {
+    const response = await fetch(upstreamUrl, {
+      method: "POST",
+      headers: {
+        ...buildUpstreamHeaders(body.apiKey),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body.payload || {})
+    });
+    await pipeUpstreamJson(response, res, (text) => {
+      writeDebugLog("llm.proxy.response", {
+        requestId,
+        status: response.status,
+        elapsedMs: Date.now() - startedAt,
+        body: parseLogJson(text)
+      });
+    });
+  } catch (error) {
+    writeDebugLog("llm.proxy.error", {
+      requestId,
+      elapsedMs: Date.now() - startedAt,
+      error: error.message
+    });
+    throw error;
+  }
+}
+
+async function handleAnalysisLog(req, res) {
+  const body = await readJson(req);
+  writeDebugLog(`client.${String(body.event || "unknown")}`, {
+    runId: String(body.runId || ""),
+    payload: sanitizeForLog(body.payload || {})
+  });
+  sendJson(res, 200, { ok: true, file: path.relative(PUBLIC_DIR, DEBUG_LOG_FILE) });
 }
 
 async function handleSearch(req, res) {
@@ -159,7 +201,7 @@ async function handleMapSearch(req, res) {
     const center = await geocodeWithNominatim(place);
     const results = [];
     for (const query of queries.slice(0, 4)) {
-      const pois = await searchNominatimPoi(center, query, radius, limit);
+      const pois = await searchNominatimPoi(center, place, query, radius, limit);
       results.push(...pois.map((poi) => ({ ...poi, query })));
     }
     sendJson(res, 200, { place, queries, results: results.slice(0, limit), links, source: "nominatim" });
@@ -188,7 +230,16 @@ async function handleResourceSearch(req, res) {
     place: String(body.place || "").trim(),
     selectedGroup: String(body.selectedGroup || "auto"),
     domains: Array.isArray(body.domains) ? body.domains.map(String) : [],
-    limit: Number(body.limit || 6)
+    limit: Number(body.limit || 6),
+    tagMode: String(body.tagMode || "rules"),
+    providedTags: Array.isArray(body.providedTags)
+        ? body.providedTags.slice(0, 12).map((tag) => ({
+            id: String(tag?.id || ""),
+            confidence: Number(tag?.confidence ?? 0.7),
+          reason: String(tag?.reason || ""),
+          source: String(tag?.source || "")
+        }))
+      : []
   });
   sendJson(res, 200, result);
 }
@@ -248,7 +299,7 @@ async function geocodeWithNominatim(place) {
   return { lat: Number(data[0].lat), lon: Number(data[0].lon) };
 }
 
-async function searchNominatimPoi(center, query, radius, limit) {
+async function searchNominatimPoi(center, place, query, radius, limit) {
   const delta = Math.max(radius, 1000) / 111000;
   const viewbox = [
     center.lon - delta,
@@ -256,7 +307,8 @@ async function searchNominatimPoi(center, query, radius, limit) {
     center.lon + delta,
     center.lat - delta
   ].join(",");
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=${limit}&bounded=1&viewbox=${viewbox}&q=${encodeURIComponent(query)}`;
+  const searchText = `${place} ${query}`.trim();
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=${limit}&bounded=1&viewbox=${viewbox}&q=${encodeURIComponent(searchText)}`;
   const response = await fetchWithTimeout(url, { headers: { "User-Agent": "InfoBridge/0.1" } }, 10000);
   if (!response.ok) throw new Error(`poi upstream ${response.status}`);
   const data = await response.json();
@@ -311,8 +363,9 @@ function buildUpstreamHeaders(apiKey) {
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }
 
-async function pipeUpstreamJson(response, res) {
+async function pipeUpstreamJson(response, res, onText) {
   const text = await response.text();
+  if (onText) onText(text);
   res.writeHead(response.status, {
     "Content-Type": response.headers.get("content-type") || "application/json; charset=utf-8"
   });
@@ -391,4 +444,57 @@ function serveStatic(req, res, pathname) {
 function sendJson(res, status, payload) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(payload));
+}
+
+function writeDebugLog(event, payload = {}) {
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    const entry = {
+      ts: new Date().toISOString(),
+      event,
+      ...sanitizeForLog(payload)
+    };
+    fs.appendFile(DEBUG_LOG_FILE, `${JSON.stringify(entry)}\n`, () => {});
+  } catch {
+    // Debug logging must never break the application path.
+  }
+}
+
+function sanitizeForLog(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (depth > 8) return "[MaxDepth]";
+  if (typeof value === "string") return limitLogString(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 80).map((item) => sanitizeForLog(item, depth + 1));
+  if (typeof value !== "object") return String(value);
+
+  const output = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (/apiKey|authorization|token|secret|password/i.test(key)) {
+      output[key] = "[REDACTED]";
+    } else {
+      output[key] = sanitizeForLog(item, depth + 1);
+    }
+  }
+  return output;
+}
+
+function limitLogString(text) {
+  const value = String(text);
+  const maxLength = 20000;
+  return value.length > maxLength
+    ? `${value.slice(0, maxLength)}...[truncated ${value.length - maxLength} chars]`
+    : value;
+}
+
+function parseLogJson(text) {
+  try {
+    return sanitizeForLog(JSON.parse(text));
+  } catch {
+    return limitLogString(text);
+  }
+}
+
+function createRequestId(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

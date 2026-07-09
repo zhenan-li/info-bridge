@@ -576,6 +576,38 @@ select:focus,
   margin-top: 8px;
 }
 
+.takeaway-list {
+  display: grid;
+  gap: 8px;
+}
+
+.takeaway-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-height: 46px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfa;
+  color: #26312d;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.takeaway-item input {
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  accent-color: var(--teal);
+}
+
+.takeaway-item:has(input:checked) span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
 .query-list {
   display: grid;
   gap: 8px;
@@ -610,6 +642,11 @@ select:focus,
 
 .copy-button:hover {
   border-color: var(--teal);
+}
+
+.copy-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .external-list {

@@ -6,11 +6,8 @@ set "NODE_EXE=node"
 where node >nul 2>nul
 if not errorlevel 1 goto run_server
 
-set "NODE_EXE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
-if exist "%NODE_EXE%" goto run_server
-
 echo Node.js 22.5 or newer was not found.
-echo Install Node.js or update NODE_EXE in start-server.bat.
+echo Install Node.js 22.5 or newer, then run this script again.
 pause
 exit /b 1
 

@@ -21,6 +21,7 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
     const paths = scorePaths(normalized, domains, inferredGroup);
     const steps = buildActionSteps(place, paths, intention);
     const queries = buildQueries(problem, place, paths, domains);
+    const takeawayChecklist = buildTakeawayChecklist(place, paths, intention, missingFacts, queries);
 
     return {
       problem,
@@ -33,7 +34,8 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
       missingFacts,
       paths,
       steps,
-      queries
+      queries,
+      takeawayChecklist
     };
   }
 
@@ -48,14 +50,20 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
 
   function applyResourceRetrieval(analysis, retrieval) {
     if (!retrieval?.results?.length) return analysis;
+    const place = analysis.place === "未填写" ? "" : analysis.place;
+    const steps = buildActionSteps(place, retrieval.results, analysis.intention);
+    const queries = buildQueries(analysis.problem, place, retrieval.results, analysis.domains);
     return {
       ...analysis,
       paths: retrieval.results,
       matchedTags: retrieval.matchedTags || [],
       expandedTags: retrieval.expandedTags || [],
       retrievalStrategy: retrieval.strategy || "sqlite-tag-relations",
-      steps: buildActionSteps(analysis.place === "未填写" ? "" : analysis.place, retrieval.results, analysis.intention),
-      queries: buildQueries(analysis.problem, analysis.place === "未填写" ? "" : analysis.place, retrieval.results, analysis.domains)
+      retrievalDiagnostics: retrieval.diagnostics || {},
+      tagSelection: retrieval.tagSelection || null,
+      steps,
+      queries,
+      takeawayChecklist: buildTakeawayChecklist(place, retrieval.results, analysis.intention, analysis.missingFacts, queries)
     };
   }
 
@@ -161,6 +169,40 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
     if (domains.includes("education")) queries.push(`${cleanPlace} 教育局 ${noun} 体卫艺科 考试中心`);
     if (domains.includes("legal")) queries.push(`${cleanPlace} 公共法律服务 ${noun} 12348`);
     return [...new Set(queries)].slice(0, 8);
+  }
+
+  function buildTakeawayChecklist(place, paths, intention, missingFacts, queries) {
+    const location = place || "所在地";
+    const primary = paths[0];
+    const second = paths[1];
+    const checklist = [
+      `写清一句话诉求：我在${location}，目标是「${intention}」。`
+    ];
+
+    if (missingFacts?.length) {
+      checklist.push(`先补齐关键信息：${missingFacts.slice(0, 2).join("；")}。`);
+    }
+
+    checklist.push(
+      primary
+        ? `优先联系「${primary.name}」，询问是否归口、若不归口谁管、能否给负责科室或工单编号。`
+        : "优先通过 12345、本地政务平台或社区事务受理窗口建立可追踪工单。"
+    );
+
+    checklist.push("记录核验过程：网页链接、电话时间、接线部门、答复原话、工单编号和材料清单。");
+
+    if (second) {
+      checklist.push(`如果第一条路径答复含糊，平行联系「${second.name}」交叉核验。`);
+    } else {
+      checklist.push("如果答复含糊，追问政策依据、负责科室、办理窗口和预计答复时间。");
+    }
+
+    if (queries?.[0]) {
+      checklist.push(`用官方渠道复核搜索词：「${queries[0]}」。`);
+    }
+
+    checklist.push("不要只听口头结论；无法办理时要求说明原因、依据和下一步可转办入口。");
+    return [...new Set(checklist)].slice(0, 7);
   }
 
   function inferSearchNoun(problem, domains) {
