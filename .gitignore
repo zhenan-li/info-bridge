@@ -2,3 +2,6 @@ data/*.sqlite
 data/*.sqlite-*
 data/*.db
 data/*.db-*
+logs/*.jsonl
+logs/*.log
+待实现.txt

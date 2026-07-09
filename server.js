@@ -5,7 +5,7 @@ const { ResourceDatabase } = require("./backend/resource-database");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 4173);
-const DEFAULT_LLM_BASE_URL = process.env.INFOBRIDGE_LLM_BASE_URL || "http://192.168.153.1:1234";
+const DEFAULT_LLM_BASE_URL = process.env.INFOBRIDGE_LLM_BASE_URL || "http://127.0.0.1:1234";
 const PUBLIC_DIR = __dirname;
 const PUBLIC_DIR_PREFIX = `${PUBLIC_DIR}${path.sep}`;
 const resourceDatabase = new ResourceDatabase({
