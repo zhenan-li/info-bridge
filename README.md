@@ -1,39 +1,34 @@
 # InfoBridge
 
+## 信息可及性 · Access to Information
+
+我希望每个人在遇到困难时，都能找到并用上自己需要的社会资源。
+
+**你只需要说清楚自己遇到了什么困难。至于资源在哪里、怎么找、该联系谁，就让技术来帮忙。**
+
+「我想改体育中考项目，该找谁？」学生不必先弄懂教育局的科室分工。InfoBridge 的目标是根据学生所在的地区和申报进度，给出有官方出处的咨询电话和一句可以直接照着问的话。
+
+I want everyone facing a difficulty to be able to find and use the public and community services that can help them.
+
+**Describe the problem in your own words. Let technology help you find what support is available, where to get it, and whom to contact.**
+
+A student asking “Who can I talk to about changing my PE exam event?” shouldn't have to learn how the local education bureau is organized. InfoBridge aims to use the student's district and registration status to find an official contact number and suggest a clear question for that first call.
+
 InfoBridge is a local-first prototype for turning everyday public-service problems into actionable resource paths.
 
-It combines structured resource retrieval, rule-based tag matching, optional LLM-assisted tag selection, web search, map search, session memory, and checklist-style next steps. The goal is not to replace official channels, but to help people find the right entry point, ask better questions, and verify information more systematically.
+It combines structured local data, rule-based analysis, optional OpenAI-compatible model calls, web search, map search, session memory, and concrete next steps. It is designed to help users identify possible public-service entry points, prepare better questions, and verify information instead of relying on vague search results.
 
-## Why It Exists
+## Highlights
 
-Many public and nonprofit resources already exist, but they are hard to discover when a person only has a small, concrete problem:
-
-- Which department actually handles this?
-- Is this a policy issue, a legal issue, or a community-service issue?
-- What should I ask first?
-- How do I avoid being bounced between offices?
-- What evidence should I keep?
-
-InfoBridge treats those questions as a routing problem. It maps a user story to structured tags, searches a local resource database, expands related tags, gathers external clues, and produces a practical action plan.
-
-## Features
-
-- Local web app served by a small Node.js server
-- OpenAI-compatible model support for local or remote LLM endpoints
-- Model list discovery via `/v1/models`
-- Three database tag-selection modes:
-  - rules only
-  - LLM only
-  - automatic rule-first with LLM supplementation
-- JSON Schema constrained tag selection with text fallback
-- SQLite-backed resource database with tag relations
-- Weighted retrieval using direct tags, related tags, keywords, and FTS5 text search
-- Web search and map search through the local backend
+- Lightweight local web app
+- OpenAI-compatible model endpoint support
+- Local fallback when model calls fail
+- Session management and editable memory
+- SQLite-backed resource database
+- Tag relations for resource retrieval
+- Web-search and map-search helpers
 - Embedded map markers when coordinates are available
-- Session management, compressed context, and editable memory
-- Takeaway checklist for concrete follow-up actions
-- Debug JSONL logs for tracing requests, model output, parsing, and final rendering
-- Externalized prompts, settings, tag rules, and seed data
+- Externalized prompts, data, and retrieval rules
 
 ## Quick Start
 
@@ -41,7 +36,7 @@ InfoBridge treats those questions as a routing problem. It maps a user story to 
 
 - Node.js 22.5 or newer
 - A browser
-- Optional: an OpenAI-compatible model server, such as a local model runner or hosted API
+- Optional: an OpenAI-compatible model endpoint
 
 ### Run
 
@@ -61,38 +56,25 @@ Then open:
 http://127.0.0.1:4173
 ```
 
-Avoid opening `index.html` directly. The app is designed to run through the local server so browser CORS restrictions do not block model requests.
+Do not open `index.html` directly as the main workflow. The app is intended to run through the local server so browser CORS restrictions do not block model requests.
 
 ## Model Setup
 
-The app talks to OpenAI-compatible endpoints. In the UI settings panel, configure:
+In the app settings panel, configure:
 
 - API base URL, for example `http://127.0.0.1:1234`
-- model name, preferably selected from the model dropdown
-- API key, if your endpoint requires one
-- timeout and max tokens
+- model name
+- API key, if required
+- timeout, max tokens, and temperature
 
-The backend proxies browser requests through:
+The backend proxies browser requests through local endpoints such as:
 
 ```text
 /api/chat/completions
 /api/models
 ```
 
-This keeps the browser on the same origin and avoids direct CORS failures.
-
-## How It Works
-
-1. The user enters a concrete problem, location, and optional group.
-2. Local rules perform a first-pass analysis: group, domain, intent, urgency, missing facts, and candidate paths.
-3. The database tag selector runs in one of three modes: rules only, LLM only, or automatic.
-4. In automatic mode, rules run first. The LLM is called only when rule confidence is weak, ambiguity is high, or the problem appears complex.
-5. The LLM tag selector can only choose tags from `data/tags.json`. It cannot invent new tags.
-6. The backend expands tags through weighted tag relations.
-7. SQLite retrieves and scores candidate resources using tags, related tags, exact keywords, and FTS5 fuzzy text search.
-8. Optional web and map searches gather external clues.
-9. The solution agent can organize the retrieved context into paths, steps, questions, search queries, and a takeaway checklist.
-10. Debug logs record the analysis path and model outputs for inspection.
+This keeps browser requests same-origin and avoids direct CORS failures.
 
 ## Project Structure
 
@@ -100,84 +82,66 @@ This keeps the browser on the same origin and avoids direct CORS failures.
 index.html                    App markup
 styles.css                    App styles
 app.js                        Main orchestration
-server.js                     Static server, API proxy, search and logging endpoints
+server.js                     Static server and API proxy
 start-server.bat              Windows helper script
 
 backend/resource-database.js  SQLite schema, seed sync, tag expansion, scoring
 
 config/default-settings.json  Default app settings
-config/tag-planner.json       Tag selector thresholds and model-output limits
 
 data/resources.json           Seed resource entries
-data/tags.json                Tag catalog, aliases, and tag relations
-data/tag-search-rules.json    Retrieval weights, extraction rules, relation multipliers
-data/patterns.json            Local analysis patterns and map-query rules
+data/tags.json                Tag catalog, aliases, and relations
+data/tag-search-rules.json    Retrieval weights and extraction rules
+data/patterns.json            Local analysis and map-query patterns
 
 prompts/problem-agent.md      Problem-solving prompt
 prompts/session-compressor.md Session compression prompt
-prompts/tag-selector.md       Constrained tag-selection prompt
 
 src/ai.js                     Model calls, JSON parsing, normalization
 src/config.js                 Config and prompt loading
-src/debug-log.js              Client-side analysis logging
 src/external-tools.js         Web and map tool calls
 src/map-view.js               Embedded map rendering
 src/rules.js                  Local rule-based analysis
 src/store.js                  Local sessions, memory, settings
-src/tag-planner.mjs           LLM tag selection and schema construction
-src/tag-planner-policy.mjs    Automatic-mode trigger policy
 src/ui.js                     DOM rendering and event handling
 src/utils.js                  Shared utilities
 
 scripts/inspect-database.js   CLI database inspection helper
 scripts/test-resource-database.js
-scripts/test-tag-planner.mjs
 ```
 
 ## Configuration
 
-Most behavior is intentionally editable outside application code:
+Most behavior is editable outside application code:
 
 - `config/default-settings.json`: default endpoint, model, search switches, timeouts
-- `config/tag-planner.json`: automatic trigger thresholds, tag-selection limits, fallback behavior
-- `prompts/tag-selector.md`: LLM tag-selection instructions
 - `prompts/problem-agent.md`: solution-generation instructions
+- `prompts/session-compressor.md`: session-compression instructions
 - `data/tags.json`: tag catalog, aliases, and relations
-- `data/resources.json`: resource seed data
-- `data/tag-search-rules.json`: retrieval weights and tag extraction rules
+- `data/resources.json`: seed resources
+- `data/tag-search-rules.json`: retrieval weights and extraction rules
 - `data/patterns.json`: local rule patterns and map-search terms
 
 After editing data files, restart the server. The SQLite database is rebuilt automatically when seed data changes.
 
-## Debug Logs
+## How It Works
 
-Analysis logs are written to:
-
-```text
-logs/infobridge-debug.jsonl
-```
-
-Each line is one JSON event. Logs include:
-
-- user input and selected settings
-- rule-based initial analysis
-- tag-selection requests and outputs
-- proxied LLM request and response metadata
-- raw model output
-- parsed and normalized final output
-- retrieval and external-search summaries
-
-Sensitive keys such as API keys and authorization tokens are redacted. Logs can still contain user-entered problem text, so treat them as local debugging artifacts.
+1. The user enters a concrete problem, location, and optional group.
+2. Local rules identify rough domains, intent, urgency, missing facts, and candidate paths.
+3. The browser calls `/api/resource-search`.
+4. The backend extracts tags, expands related tags, and retrieves candidate resources from SQLite.
+5. Resources are scored using direct tags, related tags, exact keywords, and FTS5 fuzzy matching.
+6. Optional web and map searches gather external clues.
+7. If model analysis is enabled, the LLM organizes candidate resources and external clues into paths, steps, questions, and search queries.
+8. If the model call fails, the structured local retrieval result remains available as a fallback.
 
 ## Testing
-
-For changes to crawlers, resource data, retrieval, prompts, or the UI, use the [first-step acceptance criteria](AGENTS.md).
 
 ```bash
 npm test
 ```
 
-Inspect a database search manually:
+Inspect a resource search manually:
 
 ```bash
 node scripts/inspect-database.js "I need to find the department responsible for a public-service issue"
@@ -185,13 +149,13 @@ node scripts/inspect-database.js "I need to find the department responsible for 
 
 ## Roadmap
 
-- richer source credibility scoring
-- user feedback on whether a path worked
+- source credibility and freshness scoring
+- user feedback on whether suggested paths worked
 - evaluation datasets for regression testing
 - city-specific resource packs
-- better extraction from official pages, PDFs, and community notices
-- optional vector/RAG layer for large-scale document collections
+- extraction from official pages, PDFs, and community notices
+- optional RAG layer for larger document collections
 
 ## Status
 
-InfoBridge is an experimental prototype. Recommendations should be treated as navigation assistance, not authoritative legal, medical, or policy advice. Always verify details through official or primary sources.
+InfoBridge is an experimental prototype. Treat outputs as navigation assistance, not authoritative legal, medical, or policy advice. Always verify details through official or primary sources.
