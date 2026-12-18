@@ -8,6 +8,7 @@ export async function loadAppConfig() {
     tags,
     patterns,
     problemPrompt,
+    guideSupplement,
     compressionPrompt,
     tagSelectorPrompt
   ] = await Promise.all([
@@ -17,6 +18,7 @@ export async function loadAppConfig() {
     fetchJson("data/tags.json"),
     fetchJson("data/patterns.json"),
     fetchText("prompts/problem-agent.md"),
+    fetchText("prompts/guide-supplement.md"),
     fetchText("prompts/session-compressor.md"),
     fetchText("prompts/tag-selector.md")
   ]);
@@ -36,6 +38,7 @@ export async function loadAppConfig() {
     patterns,
     prompts: {
       problemAgent: problemPrompt,
+      guideSupplement,
       sessionCompressor: compressionPrompt,
       tagSelector: tagSelectorPrompt
     }

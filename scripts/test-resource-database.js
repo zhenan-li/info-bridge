@@ -4,7 +4,7 @@ const { ResourceDatabase } = require("../backend/resource-database");
 
 const root = path.resolve(__dirname, "..");
 const database = new ResourceDatabase({
-  databasePath: path.join(root, "data", "infobridge.sqlite"),
+  databasePath: ":memory:",
   resourcesPath: path.join(root, "data", "resources.json"),
   tagsPath: path.join(root, "data", "tags.json"),
   rulesPath: path.join(root, "data", "tag-search-rules.json")
@@ -14,7 +14,7 @@ const cases = [
   {
     problem: "我在徐汇区想修改体育中考项目，应该找谁",
     domains: ["student", "education", "exam"],
-    expectedTop: "education-bureau"
+    expectedTop: "xuhui-sports-exam-change"
   },
   {
     problem: "附近有没有残疾人辅具补贴和康复服务",
@@ -27,6 +27,41 @@ const cases = [
     expectedTop: "labor-channel"
   }
 ];
+
+const original = "我想改上海徐汇区的体育中考项目，学校不知道流程，我需要找到真正管这个事情的部门。";
+for (const tagMode of ["rules", "combined", "llm"]) {
+  const result = database.search({
+    problem: original,
+    tagMode,
+    providedTags: [{ id: "issue.sports-exam", confidence: 0.94 }]
+  });
+  const guide = result.results[0];
+  assert.equal(guide.guide, "sportsExamChange");
+  if (tagMode !== "llm") {
+    assert.ok(result.matchedTags.some((tag) => tag.terms.includes("体育中考")));
+  }
+  const source = guide.sources.find((item) => item.evidence.type === "exam");
+  assert.deepEqual(source.contacts.map((phone) => phone.value), ["021-64410010", "021-54894733"]);
+  assert.ok(source.evidence.extracts.some(([, text]) => text.includes("确认上交")));
+  assert.ok(!guide.sources.some((s) => s.contacts.some((c) => /64380853|54361441/.test(c.value))));
+}
+
+for (const [problem, place] of [
+  ["中考体育项目能改吗", "上海浦东新区"],
+  ["我住徐汇，孩子学籍在闵行，中考体育能换项目吗", "上海徐汇"],
+  ["在徐汇中考体育成绩复核找谁", ""],
+  ["如何修改体育中考的考试时间", "上海徐汇"],
+  ["体育中考项目怎么评分", "上海徐汇"],
+  ["想修改中考志愿", "徐汇"],
+  ["体育中考想换项目", ""]
+]) {
+  const result = database.search({ problem, place, providedTags: [{id: "issue.sports-exam"}], tagMode: "combined" });
+  assert.ok(!result.results.some((r) => r.guide), problem + " " + place);
+}
+assert.equal(database.search({problem: "想改体育中考项目"}).needsDistrict, true);
+assert.equal(database.search({problem: "我想改体育中考项目，区教育局电话是多少", place: "上海市"}).needsDistrict, true);
+assert.equal(database.search({problem: "我住浦东，学籍在徐汇，想改体育中考项目"}).results[0].guide, "sportsExamChange");
+assert.equal(database.search({problem: "我住浦东，学籍在徐汇，想改体育中考项目", place: "上海浦东"}).results[0].guide, "sportsExamChange");
 
 for (const testCase of cases) {
   const result = database.search({

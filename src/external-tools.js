@@ -18,7 +18,7 @@ export async function collectExternalContext(problem, place, fallback, settings,
     context.web.push(...queries.flatMap(buildSearchLinks));
   }
 
-  if (settings.useMapSearch) {
+  if (settings.useMapSearch && place) {
     const mapQueries = rules.inferMapQueries(problem, fallback).slice(0, 5);
     try {
       const result = await searchMap(place, mapQueries, settings.mapRadius);

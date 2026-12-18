@@ -122,13 +122,26 @@ class ResourceDatabase {
         tokenize = 'trigram'
       );
     `);
+
+    // Earlier databases already have these tables but no link from a phone to its evidence.
+    const columns = (table) => this.db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+    const contactColumns = columns("resource_contacts");
+    if (!contactColumns.includes("source_id")) {
+      this.db.exec("ALTER TABLE resource_contacts ADD COLUMN source_id INTEGER REFERENCES resource_sources(id) ON DELETE CASCADE");
+    }
+    if (!contactColumns.includes("extension")) {
+      this.db.exec("ALTER TABLE resource_contacts ADD COLUMN extension TEXT");
+    }
+    if (!columns("resource_sources").includes("evidence")) {
+      this.db.exec("ALTER TABLE resource_sources ADD COLUMN evidence TEXT");
+    }
   }
 
   syncSeedData() {
     const resourcesText = fs.readFileSync(this.resourcesPath, "utf8");
     const tagsText = fs.readFileSync(this.tagsPath, "utf8");
     const rulesText = fs.readFileSync(this.rulesPath, "utf8");
-    const seedHash = crypto.createHash("sha256").update(resourcesText).update(tagsText).update(rulesText).digest("hex");
+    const seedHash = crypto.createHash("sha256").update("sources-v1").update(resourcesText).update(tagsText).update(rulesText).digest("hex");
     const existingHash = this.db.prepare("SELECT value FROM metadata WHERE key = 'seed_hash'").get()?.value;
 
     this.resourcesSeed = JSON.parse(resourcesText);
@@ -193,6 +206,17 @@ class ResourceDatabase {
       const insertResourceFts = this.db.prepare(
         "INSERT INTO resource_fts (resource_id, name, search_text) VALUES (?, ?, ?)"
       );
+      const insertRegion = this.db.prepare(
+        "INSERT INTO resource_jurisdictions (resource_id, region_code, region_name) VALUES (?, ?, ?)"
+      );
+      const insertSource = this.db.prepare(`
+        INSERT INTO resource_sources (resource_id, title, url, publisher, published_at, verified_at, status, evidence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const insertContact = this.db.prepare(`
+        INSERT INTO resource_contacts (resource_id, source_id, contact_type, value, extension, label, verified_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
 
       for (const resource of this.resourcesSeed.resources || []) {
         const capabilities = resource.canHelp || [];
@@ -223,6 +247,19 @@ class ResourceDatabase {
           resource.updatedAt || now
         );
         insertResourceFts.run(resource.id, resource.name, searchText);
+        if (resource.scope) insertRegion.run(resource.id, resource.scope.code, resource.scope.name);
+        for (const source of resource.sources || []) {
+          const { lastInsertRowid } = insertSource.run(
+            resource.id, source.title, source.url, source.publisher, source.publishedAt || null,
+            source.verifiedAt || null, source.status || "unverified", JSON.stringify(source.evidence || {})
+          );
+          for (const contact of source.contacts || []) {
+            insertContact.run(
+              resource.id, lastInsertRowid, contact.type, contact.value, contact.extension || null,
+              contact.label, source.verifiedAt || null
+            );
+          }
+        }
 
         capabilities.forEach((capability, index) => insertCapability.run(resource.id, capability, index));
         keywords.forEach((keyword) => insertKeyword.run(resource.id, normalizeText(keyword), 1));
@@ -254,6 +291,32 @@ class ResourceDatabase {
     this.compiledExtractionRules = (this.searchRules.extractionRules || []).map((rule) => ({
       ...rule,
       regex: new RegExp(rule.pattern, "i")
+    }));
+    this.scopes = new Map();
+    for (const { id, scope } of this.resourcesSeed.resources) {
+      if (!scope) continue;
+      const rule = this.searchRules.localGuides[scope.guide];
+      this.scopes.set(id, {
+        ...scope,
+        topic: new RegExp(rule.topic),
+        intent: new RegExp(rule.intent),
+        exclude: new RegExp(rule.exclude)
+      });
+    }
+  }
+
+  loadSources(id) {
+    const contacts = this.db.prepare(`
+      SELECT source_id, contact_type AS type, value, extension, label FROM resource_contacts
+      WHERE resource_id = ? ORDER BY id
+    `).all(id);
+    return this.db.prepare(`
+      SELECT id, title, url, publisher, published_at AS publishedAt, verified_at AS verifiedAt, status, evidence
+      FROM resource_sources WHERE resource_id = ? ORDER BY id
+    `).all(id).map(({ id: sourceId, evidence, ...source }) => ({
+      ...source,
+      evidence: JSON.parse(evidence || "{}"),
+      contacts: contacts.filter((contact) => contact.source_id === sourceId)
     }));
   }
 
@@ -301,6 +364,17 @@ class ResourceDatabase {
       candidateIds.add("street-community");
     }
 
+    // A tag can identify the issue, but cannot establish the user's jurisdiction.
+    const topicText = normalizedProblem.normalize("NFKC").replace(/\s/g, "");
+    const region = normalizeText(place).replace(/\s/g, "");
+    let needsDistrict = false;
+    for (const [id, scope] of this.scopes) {
+      candidateIds.delete(id);
+      if (!scope.topic.test(topicText) || !scope.intent.test(topicText) || scope.exclude.test(topicText)) continue;
+      const location = matchDistrict(scope, region, topicText, this.searchRules.localGuides.districts);
+      if (location === "match") candidateIds.add(id);
+      if (location === "missing") needsDistrict = true;
+    }
     const resources = this.loadResources([...candidateIds]);
     const keywordByResource = groupBy(keywordMatches, (row) => row.resource_id);
     const scored = resources
@@ -313,14 +387,15 @@ class ResourceDatabase {
           normalizedProblem
         )
       )
-      .sort((left, right) => right.score - left.score || left.name.localeCompare(right.name, "zh-CN"));
+      .sort((left, right) => Number(Boolean(right.guide)) - Number(Boolean(left.guide))
+        || right.score - left.score || left.name.localeCompare(right.name, "zh-CN"));
 
     const resultLimit = Math.min(
       Number(limit || this.searchRules.limits?.maxResults || 6),
       this.searchRules.limits?.maxResults || 6
     );
     const minimumScore = Number(this.searchRules.limits?.minimumScore || 0);
-    let results = scored.filter((resource) => resource.score >= minimumScore).slice(0, resultLimit);
+    let results = scored.filter((resource) => resource.guide || resource.score >= minimumScore).slice(0, resultLimit);
     if (!results.length && scored.length) results = scored.slice(0, Math.min(2, resultLimit));
 
     const matchedTags = serializeTags(directTags, this.tags);
@@ -328,6 +403,7 @@ class ResourceDatabase {
       strategy: `sqlite-tag-relations:${normalizedTagMode}`,
       tagMode: normalizedTagMode,
       place,
+      needsDistrict: needsDistrict && !results[0]?.guide,
       matchedTags,
       expandedTags: serializeTags(
         new Map([...expandedTags].filter(([id]) => !directTags.has(id))),
@@ -545,8 +621,11 @@ class ResourceDatabase {
       reasons.push("适合作为未知主管部门的路由入口");
     }
 
+    const scope = this.scopes.get(resource.id);
+    if (scope) reasons.unshift(`地区与事项匹配：${scope.name}`);
     return {
       id: resource.id,
+      ...(scope && { guide: scope.guide, region: scope.name, sources: this.loadSources(resource.id) }),
       name: resource.name,
       actor: resource.actor,
       canHelp: resource.canHelp,
@@ -573,6 +652,21 @@ class ResourceDatabase {
       syncedAt: this.db.prepare("SELECT value FROM metadata WHERE key = 'seed_synced_at'").get()?.value || null
     };
   }
+}
+
+function matchDistrict(scope, place, problem, districts) {
+  // A cross-district application still uses the school district for enrolled pupils.
+  const school = problem.match(/(?:学籍(?:所在区)?|就读)(?:在|是|位于|:)?(?:上海市?)?([\u4e00-\u9fa5]{2})/);
+  if (school && districts.includes(school[1])) return school[1] === scope.district ? "match" : "other";
+  const cityOnly = !place || place === scope.city || place === scope.city + "市";
+  if (!cityOnly && !place.includes(scope.district)) return "other";
+  if (problem.includes("不在" + scope.district) || problem.includes("不是" + scope.district)) return "other";
+  const elsewhere = districts.some((district) => district !== scope.district && problem.includes(district));
+  if (elsewhere || /学籍在外区|外区学籍/.test(problem)) return "other";
+  if (!cityOnly || problem.includes(scope.district)) return "match";
+  const locationText = problem.replace(/地区|区教育局|区招考中心|区里|哪个区|市教委|市教育局|市里/g, "");
+  if (/(?:区|县|省)|(?<!上海)市/.test(locationText)) return "other";
+  return "missing";
 }
 
 function normalizeResourceTag(tag) {
@@ -628,6 +722,7 @@ function serializeTags(tagMap, tags) {
       direct: Boolean(tag.direct),
       via: tag.via || null,
       sources: [...(tag.sources || [])],
+      terms: [...(tag.terms || [])],
       explanations: [...(tag.explanations || [])]
     }));
 }

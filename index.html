@@ -5,172 +5,279 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>InfoBridge 问题代理</title>
     <link
+      id="leafletStyles"
       rel="stylesheet"
+      media="print"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIINfQzy3DXrJ00pBBd9mI6C7L0GkswQA5s="
       crossorigin=""
     />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="log.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">InfoBridge MVP</p>
-        <h1>社会资源问题代理</h1>
-      </div>
-      <div class="status-pill is-ready" id="modelStatus">
-        <span class="pulse" aria-hidden="true"></span>
-        本地模型待命
+    <header class="site-header">
+      <div class="topbar">
+        <a href="#ask" class="brand" aria-label="InfoBridge 首页">
+          <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+            <rect width="40" height="40" rx="11" fill="currentColor"/>
+            <g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">
+              <path d="M6 26h28M12 30V12m16 18V12M6 21l6-7q8 14 16 0l6 7"/>
+              <path d="M20 21v5" />
+            </g>
+          </svg>
+          InfoBridge
+        </a>
+        <nav class="toolbar" aria-label="主导航">
+          <a href="#ask" data-route="ask"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Compass"/></svg>问题求助</a>
+          <a href="#sessions" data-route="sessions"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MessagesSquare"/></svg>会话与记忆</a>
+          <a href="#logs" data-route="logs"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>运行日志</a>
+          <a href="#settings" data-route="settings"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Settings2"/></svg>设置</a>
+        </nav>
+        <a class="model-state" href="#settings" id="connectionState">检查模型中</a>
       </div>
     </header>
 
     <main class="app-shell">
-      <aside class="side-panel" aria-label="会话和记忆">
-        <section class="side-section">
-          <div class="side-heading">
-            <div>
-              <p class="eyebrow">Sessions</p>
-              <h2>会话</h2>
+      <section data-page="ask" aria-labelledby="problem-title">
+        <div class="input-panel">
+          <div class="ask-heading">
+            <h1 id="problem-title"><label for="problem">你遇到了什么问题？</label></h1>
+            <img src="assets/city.svg" alt="" width="312" height="110">
+          </div>
+          <form id="problemForm">
+            <textarea id="problem" rows="4" required placeholder="例如：我在徐汇，想改体育中考项目，应该找谁？"></textarea>
+            <button id="clear" class="icon-button" type="button" aria-label="清空提问" title="清空提问"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#X"/></svg></button>
+            <div class="actions">
+              <label class="inline-field">
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MapPin"/></svg>
+                <input id="place" type="text" placeholder="办理地区（选填）" aria-label="办理地区（选填）" />
+              </label>
+              <label class="inline-field group-field">
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#UserRound"/></svg>
+                <select id="group" aria-label="身份">
+                    <option value="auto">自动识别身份</option>
+                    <option value="disabled">残障人士/家属</option>
+                    <option value="student">学生/家长</option>
+                    <option value="elder">老人/照护者</option>
+                    <option value="worker">劳动者</option>
+                    <option value="low_income">困难家庭</option>
+                    <option value="general">普通居民</option>
+                  </select>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ChevronDown"/></svg>
+              </label>
+              <button id="run" class="primary-button" type="submit" disabled>
+                <span id="runLabel">查找下一步</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowRight"/></svg>
+              </button>
             </div>
-            <button id="newSession" class="icon-button small" type="button" aria-label="新建会话" title="新建会话">+</button>
+          </form>
+          <div id="runInfo" class="run-info hidden">
+            <p id="modelStatus" class="analysis-status" role="status"></p>
+            <a id="currentLog" href="#logs"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>查看运行日志</a>
           </div>
-          <select id="sessionSelect" class="wide-select" aria-label="选择会话"></select>
-          <div class="button-row">
-            <button id="renameSession" class="secondary-button" type="button">重命名</button>
-            <button id="deleteSession" class="secondary-button danger" type="button">删除</button>
-          </div>
-          <label class="field compact">
-            <span>压缩上下文</span>
-            <textarea id="sessionSummary" rows="7" placeholder="当前会话的压缩摘要会出现在这里。"></textarea>
-          </label>
-          <div class="button-row">
-            <button id="compressSession" class="secondary-button" type="button">压缩</button>
-            <button id="clearSession" class="secondary-button" type="button">清空</button>
-          </div>
-        </section>
-
-        <section class="side-section">
-          <div class="side-heading">
-            <div>
-              <p class="eyebrow">Memory</p>
-              <h2>记忆</h2>
+          <div class="examples" aria-label="示例问题">
+            <h2>常见问题</h2>
+            <div class="example-grid">
+              <button class="example" type="button" data-place="上海 徐汇" data-example="我想改上海徐汇区的体育中考项目，学校不知道流程，我需要找到真正管这个事情的部门。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#GraduationCap"/></svg></span>
+                <span><strong>体育中考改项</strong><small>学校不清楚流程，该联系谁？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              </button>
+              <button class="example" type="button" data-place="上海 徐汇" data-example="我家附近有没有适合残障人士参加的康复训练、活动或者残疾人之家？我在上海徐汇。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Accessibility"/></svg></span>
+                <span><strong>附近康复活动</strong><small>附近有哪些残障人士康复资源？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              </button>
+              <button class="example" type="button" data-example="我爸行动不便，想申请辅具补贴和无障碍改造，不知道先找社区还是残联。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#HeartHandshake"/></svg></span>
+                <span><strong>辅具与无障碍改造</strong><small>为家人申请补贴，从哪里开始？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              </button>
+              <button class="example" type="button" data-example="公司拖欠工资，我不知道先投诉、仲裁还是找法律援助。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#BriefcaseBusiness"/></svg></span>
+                <span><strong>欠薪维权</strong><small>工资被拖欠，先投诉还是仲裁？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              </button>
             </div>
           </div>
-          <div id="memoryList" class="memory-list"></div>
-          <label class="field compact">
-            <span>新增记忆</span>
-            <textarea id="memoryInput" rows="3" placeholder="例如：用户主要关注上海徐汇区教育和助残资源。"></textarea>
-          </label>
-          <button id="addMemory" class="secondary-button full" type="button">加入记忆</button>
-        </section>
-      </aside>
+        </div>
 
-      <section class="input-panel" aria-labelledby="problem-title">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">输入真实问题</p>
-            <h2 id="problem-title">把生活问题拆成可行动路径</h2>
+        <div id="result" class="result hidden">
+          <section class="priority" aria-labelledby="nextTitle">
+            <div class="plan-heading">
+              <h2 id="nextTitle" tabindex="-1">先做这一步</h2>
+              <label id="guideStageLabel" class="hidden">我的情况
+                <select id="guideStage"></select>
+              </label>
+            </div>
+            <p id="guideRule" class="guide-rule hidden"></p>
+            <p id="nextStep" class="next-step"></p>
+            <div id="callContact" class="contact-links hidden"></div>
+            <dl id="firstContact" class="first-contact"></dl>
+            <div id="guideActions" class="hidden">
+              <button id="copyQuestion" class="copy-button" type="button">复制问法</button>
+              <button id="showSources" class="copy-button" type="button" aria-controls="sourceDetails">查看依据</button>
+            </div>
+          </section>
+
+          <details class="result-details">
+            <summary><span>行动清单</span><span id="checklistProgress" class="summary-meta" aria-live="polite"></span></summary>
+            <div class="detail-body">
+              <div id="takeawayChecklist" class="takeaway-list"></div>
+              <button id="copyChecklist" class="secondary-button" type="button">复制清单</button>
+            </div>
+          </details>
+
+          <details class="result-details">
+            <summary>其他行动与联系渠道</summary>
+            <div class="detail-body">
+              <section id="laterSteps">
+                <h3>后续行动</h3>
+                <ol id="steps" class="step-list" start="2"></ol>
+              </section>
+              <section>
+                <h3>可联系的入口</h3>
+                <div id="otherContacts"></div>
+                <div id="paths" class="path-list"></div>
+              </section>
+            </div>
+          </details>
+
+          <details id="sourceDetails" class="result-details">
+            <summary>来源与待核实信息</summary>
+            <div class="detail-body">
+              <div id="officialSources" class="hidden"></div>
+              <section id="modelNoteSection" class="hidden">
+                <h3>需要核实</h3>
+                <p id="modelNote" class="model-note"></p>
+              </section>
+              <section id="questionsSection">
+                <h3>还需确认</h3>
+                <ul id="questions" class="question-list"></ul>
+              </section>
+              <section>
+                <h3>网页线索</h3>
+                <div id="searchResults" class="external-list"></div>
+              </section>
+              <section>
+                <h3>搜索词</h3>
+                <div id="queries" class="query-list"></div>
+              </section>
+            </div>
+          </details>
+
+          <details id="mapDetails" class="result-details hidden">
+            <summary>建议地点与地图</summary>
+            <div class="detail-body">
+              <section id="mapViewSection">
+                <div id="embeddedMap" class="embedded-map" aria-label="建议地点地图"></div>
+                <p id="mapViewMessage" class="map-view-message"></p>
+              </section>
+              <div id="mapResults" class="external-list"></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section data-page="sessions" aria-labelledby="sessionTitle" hidden>
+        <h1 id="sessionTitle">会话与记忆</h1>
+        <div class="split-view">
+          <section class="side-section">
+            <div class="side-heading">
+              <div>
+                <h2>会话</h2>
+              </div>
+              <button id="newSession" class="icon-button small" type="button" aria-label="新建会话" title="新建会话"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Plus"/></svg></button>
+            </div>
+            <select id="sessionSelect" class="wide-select" aria-label="选择会话"></select>
+            <div class="button-row">
+              <button id="renameSession" class="secondary-button" type="button">重命名</button>
+              <button id="deleteSession" class="secondary-button danger" type="button">删除</button>
+            </div>
+            <label class="field compact">
+              <span>压缩上下文</span>
+              <textarea id="sessionSummary" rows="7" placeholder="当前会话的压缩摘要会出现在这里。"></textarea>
+            </label>
+            <div class="button-row">
+              <button id="compressSession" class="secondary-button" type="button">压缩</button>
+              <button id="clearSession" class="secondary-button" type="button">清空</button>
+            </div>
+            <p id="sessionMessage" class="settings-message" role="status"></p>
+          </section>
+
+          <section class="side-section">
+            <div class="side-heading">
+              <div>
+                <h2>记忆</h2>
+              </div>
+            </div>
+            <div id="memoryList" class="memory-list"></div>
+            <label class="field compact">
+              <span>新增记忆</span>
+              <textarea id="memoryInput" rows="3" placeholder="例如：用户主要关注上海徐汇区教育和助残资源。"></textarea>
+            </label>
+            <button id="addMemory" class="secondary-button full" type="button">加入记忆</button>
+          </section>
+        </div>
+      </section>
+
+      <section data-page="logs" aria-labelledby="logsTitle" hidden>
+        <div class="page-heading">
+          <h1 id="logsTitle">运行日志</h1>
+          <div class="log-actions">
+            <label class="privacy-control"><input id="maskLog" type="checkbox" checked /> 演示脱敏</label>
+            <button id="copyLog" class="icon-button" type="button" aria-label="复制本次日志" title="复制本次日志" disabled><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Copy"/></svg></button>
+            <button id="clearLogs" class="icon-button" type="button" aria-label="清空本页记录" title="清空本页记录" disabled><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Trash2"/></svg></button>
           </div>
         </div>
-
-        <label class="field">
-          <span>你遇到的问题</span>
-          <textarea
-            id="problem"
-            rows="7"
-            placeholder="例如：我想改上海徐汇区体育中考项目，不知道到底该找谁，学校和平台都说不清。"
-          ></textarea>
-        </label>
-
-        <div class="field-grid">
-          <label class="field">
-            <span>所在城市/区</span>
-            <input id="place" type="text" value="上海 徐汇" />
-          </label>
-          <label class="field">
-            <span>对象</span>
-            <select id="group">
-              <option value="auto">自动识别</option>
-              <option value="disabled">残障人士/家属</option>
-              <option value="student">学生/家长</option>
-              <option value="elder">老人/照护者</option>
-              <option value="worker">劳动者</option>
-              <option value="low_income">困难家庭</option>
-              <option value="general">普通居民</option>
-            </select>
-          </label>
+        <div id="logEmpty" class="empty-log">
+          <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>
+          <h2>暂无运行记录</h2>
+          <a href="#ask">发起求助 <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowRight"/></svg></a>
         </div>
-
-        <div class="tool-switches" aria-label="工具选择">
-          <label><input id="useWebSearch" type="checkbox" checked /> 联网查找</label>
-          <label><input id="useMapSearch" type="checkbox" checked /> 地图查找</label>
-        </div>
-
-        <div class="actions">
-          <button id="run" class="primary-button" type="button">
-            <span aria-hidden="true">⌕</span>
-            拆解并找路径
-          </button>
-          <button id="clear" class="icon-button" type="button" aria-label="清空输入" title="清空输入">×</button>
-        </div>
-
-        <details class="settings-panel" open>
-          <summary>
-            <span>模型设置</span>
-            <small>OpenAI-compatible</small>
-          </summary>
-
-          <label class="field">
-            <span>API Base URL</span>
-            <input id="apiBaseUrl" type="url" value="http://127.0.0.1:1234" />
-          </label>
-
-          <label class="field">
-            <span>Model</span>
-            <select id="modelSelect"></select>
-          </label>
-
-          <label class="field">
-            <span>手动模型名</span>
-            <input id="manualModelName" type="text" placeholder="模型列表未出现时可手动填入" />
-          </label>
-
-          <div class="field-grid">
-            <label class="field">
-              <span>Temperature</span>
-              <input id="temperature" type="number" min="0" max="1.5" step="0.1" value="0.2" />
-            </label>
-            <label class="field">
-              <span>Max tokens</span>
-              <input id="maxTokens" type="number" min="300" max="4096" step="100" value="1600" />
-            </label>
+        <div id="logContent" hidden>
+          <div class="log-controls">
+            <select id="logRuns" aria-label="选择提问记录"></select>
+            <span id="runState" role="status"></span>
           </div>
+          <p id="logQuestion"></p>
+          <div id="logMeta"></div>
+          <ol id="timeline" aria-label="执行过程"></ol>
+        </div>
+        <p id="logMessage" role="status"></p>
+      </section>
 
-          <div class="field-grid">
+      <section data-page="settings" aria-labelledby="settingsTitle" hidden>
+        <h1 id="settingsTitle">设置</h1>
+        <div class="split-view">
+          <section class="side-section">
+            <h2>模型连接</h2>
             <label class="field">
-              <span>Timeout 秒</span>
-              <input id="timeoutSec" type="number" min="30" max="300" step="10" value="180" />
+              <span>模型服务地址</span>
+              <input id="apiBaseUrl" type="url" value="http://127.0.0.1:1234" />
             </label>
-            <label class="field">
-              <span>地图半径 米</span>
-              <input id="mapRadius" type="number" min="500" max="20000" step="500" value="5000" />
-            </label>
-          </div>
 
-          <label class="field">
-            <span>API Key</span>
-            <input id="apiKey" type="password" placeholder="本地模型可留空" autocomplete="off" />
-          </label>
-
-          <div class="field-grid">
             <label class="field">
-              <span>请求通道</span>
-              <select id="transportMode">
-                <option value="auto">自动选择，localhost 页面走本地代理</option>
-                <option value="proxy">本地代理，解决浏览器 CORS</option>
-                <option value="direct">浏览器直连模型服务</option>
-              </select>
+              <span>模型</span>
+              <select id="modelSelect"></select>
             </label>
+
+            <label class="field">
+              <span>API Key</span>
+              <input id="apiKey" type="password" placeholder="本地模型可留空" autocomplete="off" />
+            </label>
+            <div class="button-row">
+              <button id="loadModels" class="secondary-button" type="button">读取模型</button>
+              <button id="testConnection" class="secondary-button" type="button">测试连接</button>
+            </div>
+            <p id="settingsMessage" class="settings-message" role="status"></p>
+          </section>
+          <section class="side-section">
+            <h2>检索与分析</h2>
+            <div class="tool-switches" aria-label="搜索选项">
+              <label><input id="useWebSearch" type="checkbox" checked /> 联网查找</label>
+              <label><input id="useMapSearch" type="checkbox" checked /> 地图查找</label>
+            </div>
             <label class="field">
               <span>数据库标签选择</span>
               <select id="tagSearchMode">
@@ -179,145 +286,63 @@
                 <option value="auto">自动：规则不足时调用 LLM</option>
               </select>
             </label>
-          </div>
 
-          <label class="field">
-            <span>解决方案分析</span>
-            <select id="analysisMode">
-              <option value="llm-first">优先使用大模型，失败后本地兜底</option>
-              <option value="llm-only">只使用大模型</option>
-              <option value="local-only">不调用解决方案分析大模型</option>
-            </select>
-          </label>
+            <label class="field">
+              <span>解决方案分析</span>
+              <select id="analysisMode">
+                <option value="llm-first">优先使用大模型，失败后本地兜底</option>
+                <option value="llm-only">只使用大模型</option>
+                <option value="local-only">不调用解决方案分析大模型</option>
+              </select>
+            </label>
+            <details class="advanced-settings">
+              <summary>高级设置</summary>
+              <label class="field">
+                <span>手动模型名</span>
+                <input id="manualModelName" type="text" placeholder="模型列表未出现时可手动填入" />
+              </label>
 
-          <div class="settings-actions">
-            <button id="saveSettings" class="secondary-button" type="button">保存设置</button>
-            <button id="loadModels" class="secondary-button" type="button">读取模型</button>
-            <button id="testConnection" class="secondary-button" type="button">测试连接</button>
-          </div>
-          <p id="settingsMessage" class="settings-message">页面会自动读取本地模型列表。</p>
-        </details>
+              <div class="field-grid">
+                <label class="field">
+                  <span>Temperature</span>
+                  <input id="temperature" type="number" min="0" max="1.5" step="0.1" value="0.2" />
+                </label>
+                <label class="field">
+                  <span>Max tokens</span>
+                  <input id="maxTokens" type="number" min="300" max="4096" step="100" value="1600" />
+                </label>
+              </div>
 
-        <div class="examples" aria-label="示例问题">
-          <button class="example" type="button" data-example="我家附近有没有适合残障人士参加的康复训练、活动或者残疾人之家？我在上海徐汇。">残障活动</button>
-          <button class="example" type="button" data-example="我想改体育中考项目，学校不知道流程，我需要找到真正管这个事情的部门。">体育中考</button>
-          <button class="example" type="button" data-example="我爸行动不便，想申请辅具补贴和无障碍改造，不知道先找社区还是残联。">辅具改造</button>
-          <button class="example" type="button" data-example="公司拖欠工资，我不知道先投诉、仲裁还是找法律援助。">欠薪维权</button>
+              <div class="field-grid">
+                <label class="field">
+                  <span>超时（秒）</span>
+                  <input id="timeoutSec" type="number" min="30" max="300" step="10" value="180" />
+                </label>
+                <label class="field">
+                  <span>地图半径（米）</span>
+                  <input id="mapRadius" type="number" min="500" max="20000" step="500" value="5000" />
+                </label>
+              </div>
+              <label class="field">
+                <span>请求通道</span>
+                <select id="transportMode">
+                  <option value="auto">自动选择，localhost 页面走本地代理</option>
+                  <option value="proxy">本地代理，解决浏览器 CORS</option>
+                  <option value="direct">浏览器直连模型服务</option>
+                </select>
+              </label>
+            </details>
+          </section>
         </div>
-      </section>
-
-      <section class="result-panel" aria-live="polite">
-        <div id="emptyState" class="empty-state">
-          <div class="route-visual" aria-hidden="true">
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
-          <h2>输入一个具体问题，系统会生成资源路径</h2>
-          <p>它会结合会话上下文、记忆、联网查找和地图查找，再交给本地模型推理。</p>
-        </div>
-
-        <div id="result" class="result hidden">
-          <section class="section-band">
-            <div class="section-title">
-              <div>
-                <p class="eyebrow">问题拆解</p>
-                <h2 id="summaryTitle">正在分析</h2>
-              </div>
-              <span id="sourceBadge" class="source-badge">本地规则</span>
-            </div>
-            <div id="facts" class="fact-grid"></div>
-          </section>
-
-          <section class="section-band">
-            <div class="section-title">
-              <p class="eyebrow">潜在社会资源</p>
-              <h2>优先联系路径</h2>
-            </div>
-            <div id="paths" class="path-list"></div>
-          </section>
-
-          <section class="section-band">
-            <div class="section-title">
-              <div>
-                <p class="eyebrow">Takeaway</p>
-                <h2>带走清单</h2>
-              </div>
-              <button id="copyChecklist" class="copy-button" type="button">复制清单</button>
-            </div>
-            <div id="takeawayChecklist" class="takeaway-list"></div>
-          </section>
-
-          <section class="split-section">
-            <div>
-              <div class="section-title compact">
-                <p class="eyebrow">行动序列</p>
-                <h2>下一步怎么做</h2>
-              </div>
-              <ol id="steps" class="step-list"></ol>
-            </div>
-            <div>
-              <div class="section-title compact">
-                <p class="eyebrow">追问</p>
-                <h2>缺失信息</h2>
-              </div>
-              <ul id="questions" class="question-list"></ul>
-            </div>
-          </section>
-
-          <section class="section-band">
-            <div class="section-title">
-              <p class="eyebrow">联网查找</p>
-              <h2>搜索结果</h2>
-            </div>
-            <div id="searchResults" class="external-list"></div>
-          </section>
-
-          <section class="section-band">
-            <div class="section-title">
-              <p class="eyebrow">地图查找</p>
-              <h2>附近线索</h2>
-            </div>
-            <div id="mapResults" class="external-list"></div>
-          </section>
-
-          <section class="section-band">
-            <div class="section-title">
-              <p class="eyebrow">检索指令</p>
-              <h2>让 AI 继续搜证的查询词</h2>
-            </div>
-            <div id="queries" class="query-list"></div>
-          </section>
-
-          <section id="modelNoteSection" class="section-band hidden">
-            <div class="section-title">
-              <p class="eyebrow">模型备注</p>
-              <h2>不确定性和边界</h2>
-            </div>
-            <p id="modelNote" class="model-note"></p>
-          </section>
-
-          <section id="mapViewSection" class="section-band hidden">
-            <div class="section-title">
-              <p class="eyebrow">地图</p>
-              <h2>建议地点</h2>
-            </div>
-            <div id="embeddedMap" class="embedded-map" aria-label="建议地点地图"></div>
-            <p id="mapViewMessage" class="map-view-message"></p>
-          </section>
-
-          <section id="rawModelSection" class="section-band hidden">
-            <div class="section-title">
-              <p class="eyebrow">诊断</p>
-              <h2>模型原文</h2>
-            </div>
-            <pre id="rawModelText" class="raw-model"></pre>
-          </section>
+        <div class="settings-actions">
+          <button id="saveSettings" class="primary-button" type="button">保存设置</button>
         </div>
       </section>
     </main>
 
     <script
+      async
+      id="leafletScript"
       src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       crossorigin=""

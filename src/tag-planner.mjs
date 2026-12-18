@@ -8,6 +8,7 @@ export async function selectTagsWithModel({
   tagCatalog,
   plannerConfig,
   prompt,
+  onRequest,
   session,
   memories
 }) {
@@ -40,6 +41,7 @@ export async function selectTagsWithModel({
     }
   ];
   const baseOptions = {
+    onRequest,
     maxTokens: Number(selection.maxTokens),
     timeoutSec: Math.min(settings.timeoutSec, Number(selection.timeoutSec)),
     temperature: Number(selection.temperature),

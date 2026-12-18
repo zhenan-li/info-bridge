@@ -1,4 +1,6 @@
 export function evaluateRuleRetrieval(problem, retrieval, plannerConfig = {}) {
+  // More tags cannot establish a missing district or improve a verified local route.
+  if (retrieval?.needsDistrict || retrieval?.results?.[0]?.guide) return { useLlm: false, reasons: [] };
   const diagnostics = retrieval?.diagnostics || {};
   const trigger = plannerConfig.automaticTrigger || {};
   const complexity = trigger.complexity || {};

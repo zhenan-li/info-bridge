@@ -1,12 +1,18 @@
-export function createAnalysisLogger(input, settings) {
+export function createAnalysisLogger(input, settings, onEvent) {
   const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   function log(event, payload = {}) {
     const body = {
       runId,
       event,
-      payload: sanitizeForLog(payload)
+      payload: sanitizeForLog(payload, settings.apiKey)
     };
+    // A presentation or storage error must not block the user's request.
+    try {
+      onEvent?.(body);
+    } catch (error) {
+      console.warn("无法更新运行日志", error);
+    }
     fetch("/api/analysis-log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -19,7 +25,11 @@ export function createAnalysisLogger(input, settings) {
     settings: summarizeSettings(settings)
   });
 
-  return { runId, log };
+  function requestObserver(task) {
+    return (request) => log("llm." + task + ".sent", request);
+  }
+
+  return { runId, log, requestObserver };
 }
 
 export function summarizeAnalysisForLog(analysis) {
@@ -78,12 +88,12 @@ function summarizeSettings(settings) {
   };
 }
 
-function sanitizeForLog(value, depth = 0) {
+function sanitizeForLog(value, apiKey, depth = 0) {
   if (value === null || value === undefined) return value;
   if (depth > 8) return "[MaxDepth]";
-  if (typeof value === "string") return limitString(value);
+  if (typeof value === "string") return limitString(apiKey ? value.replaceAll(apiKey, "[REDACTED]") : value);
   if (typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.slice(0, 80).map((item) => sanitizeForLog(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, 80).map((item) => sanitizeForLog(item, apiKey, depth + 1));
   if (typeof value !== "object") return String(value);
 
   const output = {};
@@ -91,7 +101,7 @@ function sanitizeForLog(value, depth = 0) {
     if (/apiKey|authorization|token|secret|password/i.test(key)) {
       output[key] = "[REDACTED]";
     } else {
-      output[key] = sanitizeForLog(item, depth + 1);
+      output[key] = sanitizeForLog(item, apiKey, depth + 1);
     }
   }
   return output;

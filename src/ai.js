@@ -1,6 +1,6 @@
 import { clampNumber } from "./utils.js";
 
-export async function analyzeWithModel({ problem, place, selectedGroup, fallback, settings, externalContext, session, memories, candidateResources, prompt }) {
+export async function analyzeWithModel({ problem, place, selectedGroup, fallback, settings, externalContext, session, memories, candidateResources, prompt, onRequest }) {
   const messages = [
     { role: "system", content: prompt },
     {
@@ -24,11 +24,26 @@ export async function analyzeWithModel({ problem, place, selectedGroup, fallback
   ];
 
   const response = await callChatCompletion(settings, messages, {
+    onRequest,
     maxTokens: settings.maxTokens,
     timeoutSec: settings.timeoutSec
   });
 
   const parsed = parseModelJson(response.content);
+  if (fallback.guide) {
+    // The model can suggest additional searches, never change the cited action or contacts.
+    const terms = pickArray(parsed.value?.queries, [])
+      .filter((term) => term.length <= 50 && !/\d{5}|https?:|www\./i.test(term))
+      .slice(0, 3);
+    return {
+      ...fallback,
+      queries: [...new Set([...fallback.queries, ...terms])],
+      webResults: externalContext.web,
+      mapResults: externalContext.map,
+      parseWarning: !parsed.ok,
+      rawModelText: response.content
+    };
+  }
   if (!parsed.ok) {
     return {
       ...fallback,
@@ -64,7 +79,15 @@ export async function callChatCompletion(settings, messages, options = {}) {
   const timeout = window.setTimeout(() => controller.abort(), (options.timeoutSec || settings.timeoutSec) * 1000);
 
   try {
-    const response = await fetch(request.url, { ...request.options, signal: controller.signal });
+    const pending = fetch(request.url, { ...request.options, signal: controller.signal });
+    // Only expose non-sensitive request metadata, after the model readiness check.
+    options.onRequest?.({
+      model: payload.model,
+      limit: payload.max_tokens,
+      format: payload.response_format?.type || "text",
+      transport
+    });
+    const response = await pending;
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
       throw new Error(`${response.status} ${response.statusText}${errorText ? `：${errorText.slice(0, 240)}` : ""}`);

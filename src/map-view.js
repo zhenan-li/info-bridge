@@ -12,8 +12,8 @@ export function renderMapView({ section, container, message, results }) {
     section.classList.remove("hidden");
     container.classList.add("hidden");
     message.textContent = linkCount
-      ? `已找到 ${linkCount} 条外部地图线索，但当前结果没有可直接标注的坐标；请先打开上方地图链接核验。`
-      : "暂无可标注坐标，已在上方提供外部地图搜索链接。";
+      ? `有 ${linkCount} 条地图线索可打开核验，暂无可标注的坐标。`
+      : "暂无可标注的坐标。";
     clearMap();
     return;
   }
@@ -24,7 +24,7 @@ export function renderMapView({ section, container, message, results }) {
 
   if (!window.L) {
     container.classList.add("hidden");
-    message.textContent = "地图组件未加载，可能是网络阻止了 Leaflet 资源；请使用上方地图链接核验。";
+    message.textContent = "地图暂不可用，可打开下方的地图链接。";
     return;
   }
 

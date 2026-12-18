@@ -171,6 +171,8 @@ Sensitive keys such as API keys and authorization tokens are redacted. Logs can 
 
 ## Testing
 
+For changes to crawlers, resource data, retrieval, prompts, or the UI, use the [first-step acceptance criteria](AGENTS.md).
+
 ```bash
 npm test
 ```
