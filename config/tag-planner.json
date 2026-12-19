@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "automaticTrigger": {
+    "minimumSpecificTagCount": 1,
+    "lowTopScore": 45,
+    "ambiguityTopScoreCeiling": 75,
+    "maximumAmbiguousScoreGap": 8,
+    "complexity": {
+      "minimumTextLength": 35,
+      "parallelMarkerPattern": "同时|另外|以及|并且|还想|既.+又|一方面|另一方面",
+      "minimumClauseLength": 5,
+      "minimumClauseCount": 3
+    }
+  },
+  "llmSelection": {
+    "minimumConfidence": 0.35,
+    "maximumTags": 8,
+    "maximumReasonLength": 100,
+    "maximumSummaryLength": 160,
+    "maxTokens": 600,
+    "timeoutSec": 90,
+    "temperature": 0,
+    "responseFormat": "json_schema",
+    "fallbackResponseFormat": "text",
+    "acceptTextMentions": true,
+    "fallbackTextConfidence": 0.62,
+    "fallbackLabelConfidence": 0.54,
+    "allowReasoningContent": true,
+    "disableThinking": true,
+    "reasoningEffort": "none"
+  }
+}

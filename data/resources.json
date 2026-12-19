@@ -34,6 +34,104 @@
       "risk": "活动信息更新快，网页往往滞后，需要二次电话确认。"
     },
     {
+      "id": "xuhui-sports-exam-change",
+      "name": "徐汇区教育局 · 体育中考选测项目咨询",
+      "actor": "核实选测项目的确认状态、考务规定和咨询途径。",
+      "domains": ["student", "exam", "education", "school"],
+      "tags": ["channel.government-department", "issue.sports-exam", "issue.exam-change", "intent.locate-authority", "intent.policy-consultation"],
+      "triggers": ["体育中考", "中考体育", "体育统考", "选测项目", "改项", "换项"],
+      "canHelp": ["体育选测项目何时算正式选定？", "怎样核对申报表与系统记录？"],
+      "verify": "核对考试年份、学籍所在区和选测项目申报表。个别报名考生请向报名区招考机构核实。",
+      "risk": "咨询电话用于核对规定和询问负责窗口，不能据此认定可办理改项。",
+      "authorityLevel": "district",
+      "scope": {
+        "code": "310104",
+        "name": "上海市徐汇区",
+        "district": "徐汇",
+        "city": "上海",
+        "guide": "sportsExamChange"
+      },
+      "sources": [
+        {
+          "title": "上海市初中毕业升学体育考试工作实施方案",
+          "publisher": "上海市教育委员会",
+          "publishedAt": "2024-12-05",
+          "verifiedAt": "2026-12-17",
+          "url": "https://www.shanghai.gov.cn/202424bmgfxwj/20241226/e2c48a8661d04639985125e8c997d527.html",
+          "status": "verified",
+          "evidence": {
+            "type": "policy",
+            "validFrom": "2025-01-01",
+            "validThrough": "2029-12-31",
+            "extracts": [
+              ["统一考试选项", "项目一经选定后，不得更改。"],
+              ["跨区报考", "跨区报考学校的应届初三学生，其日常考核成绩和统一考试成绩由学籍所在学校和区予以评定。"],
+              ["第四条 · 伤病缓考", "由学生本人及监护人提出书面申请，经学校或考点负责人签字同意，可予以缓考。"],
+              ["施行时间", "本文件自2025年1月1日起实施，有效期5年。"]
+            ]
+          }
+        },
+        {
+          "title": "2026年徐汇区初中毕业升学体育考试工作实施细则",
+          "publisher": "上海市徐汇区教育局",
+          "publishedAt": "2026-03-19",
+          "verifiedAt": "2026-12-17",
+          "url": "https://www.xuhui.gov.cn/zhengwu/gkxx/wbj/xhqjyy/zhzw/zcwj/qtzcwj/2026/255/8a4c0c069a97abda019d1d9b25761939.html",
+          "status": "verified",
+          "evidence": {
+            "type": "exam",
+            "examYear": 2026,
+            "alternateUrl": "https://www.xuhui.gov.cn/xxgk/portal/article/detail?id=8a4c0c069a97abda019d1d9b25761939",
+            "accessNote": "区政府网页有时无法打开，链接待复查。可按标题或文号徐教综〔2026〕1号检索。",
+            "extracts": [
+              ["附件 3 · 选测项目申报表", "本表一经确认上交，不再更改！"],
+              ["第二条 · 学校报送", "各校于3月25日前将学生参加统一考试的选测项目在平台内报送徐汇区教育局招生考试中心"],
+              ["第五条第 4 款 · 体育考试咨询", "咨询电话：64410010、54894733"]
+            ]
+          },
+          "contacts": [
+            { "type": "consultation", "value": "021-64410010", "label": "体育考试咨询" },
+            { "type": "consultation", "value": "021-54894733", "label": "体育考试咨询" }
+          ]
+        },
+        {
+          "title": "2026年徐汇区教育局招生考试中心接待时间与咨询电话（PDF）",
+          "publisher": "徐汇区教育局招生考试中心",
+          "publishedAt": "2026-04-07",
+          "verifiedAt": "2026-12-17",
+          "url": "https://www.xuhui.gov.cn/egov/uploads/info/a/e/ae508f3de686129.pdf",
+          "status": "verified",
+          "evidence": {
+            "type": "directory",
+            "examYear": 2026,
+            "accessNote": "区政府 PDF 链接待复查。此号码用于中考咨询。",
+            "hours": "周一至周五 8:30–11:30、13:30–16:30，中高考期间及国定假日除外",
+            "extracts": [["第 2 项 · 咨询电话栏", "中考、学业水平考 54361041"]]
+          },
+          "contacts": [
+            { "type": "referral", "value": "021-54361041", "label": "区招考中心中考咨询" }
+          ]
+        },
+        {
+          "title": "徐汇区教育局机关简介",
+          "publisher": "上海市徐汇区教育局",
+          "publishedAt": "2026-06-26",
+          "verifiedAt": "2026-12-17",
+          "url": "https://www.xuhui.gov.cn/xxgk/portal/article/detail?id=8a4c0c069a97abda019f02a85e0b2a68",
+          "status": "verified",
+          "evidence": {
+            "type": "office",
+            "accessNote": "区政府网页链接待复查。此号码为机关公开电话，拨通后转分机 1011。",
+            "hours": "工作日 8:30–11:30、13:30–17:30",
+            "extracts": [["机关联系方式", "联系方式：64872222-1011"]]
+          },
+          "contacts": [
+            { "type": "referral", "value": "021-64872222", "extension": "1011", "label": "徐汇区教育局公开电话" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "education-bureau",
       "name": "区教育局相关业务科室",
       "actor": "学籍、考试、体育中考、学校管理等教育事项的主管部门",

@@ -1,14 +1,23 @@
 import { analyzeWithModel, callChatCompletion, fetchModels } from "./src/ai.js";
 import { loadAppConfig } from "./src/config.js";
+import { createAnalysisLogger, summarizeAnalysisForLog, summarizeExternalContextForLog } from "./src/debug-log.js";
 import { collectExternalContext, searchResourceDatabase } from "./src/external-tools.js";
+import { examAdvice } from "./src/exam-guide.mjs";
 import { createRulesEngine } from "./src/rules.js";
 import { createStore } from "./src/store.js";
+import { selectTagsWithModel } from "./src/tag-planner.mjs";
+import { evaluateRuleRetrieval } from "./src/tag-planner-policy.mjs";
 import { createUi } from "./src/ui.js";
+import { createRunLog } from "./src/run-log.js";
 
 let config;
 let rules;
 let store;
 let ui;
+let activeGuide;
+let activeInput;
+let runLog;
+let activeLogger;
 
 boot();
 
@@ -18,11 +27,14 @@ async function boot() {
     rules = createRulesEngine(config);
     store = createStore(config.defaultSettings);
     ui = createUi(config);
+    runLog = createRunLog(config);
 
     ui.loadSettingsIntoForm(store.getSettings());
     ui.renderSessions(store.getSessions(), store.getActiveSessionId());
     ui.renderMemories(store.getMemories(), deleteMemory);
     bindUiEvents();
+    ui.setBusy(ui.els.run, false, "查找下一步");
+    ui.setStatus("");
     await refreshModels({ quiet: true });
   } catch (error) {
     console.error(error);
@@ -33,6 +45,16 @@ async function boot() {
 function bindUiEvents() {
   ui.bindEvents({
     onRun: runAnalysis,
+    onGuideStage: (stageId) => {
+      if (!activeGuide || activeGuide.stageId === stageId) return;
+      Object.assign(activeGuide, examAdvice(activeGuide.guide, stageId));
+      ui.renderPlan(activeGuide);
+      const stage = activeGuide.guide.stages.find((item) => item.id === stageId);
+      activeLogger?.log("guide.stage", { label: stage.label, step: activeGuide.steps[0] });
+      store.saveTurn(`${activeGuide.problem}（补充情况：${stage.label}）`, activeGuide);
+      renderState();
+    },
+    onReset: resetAnalysis,
     onSaveSettings: () => {
       store.saveSettings(readCurrentSettings());
       ui.setSettingsMessage("设置已保存。", "ready");
@@ -44,12 +66,14 @@ function bindUiEvents() {
       store.saveSettings(readCurrentSettings());
     },
     onSelectSession: (id) => {
+      resetAnalysis();
       store.setActiveSession(id);
       renderState();
     },
     onNewSession: () => {
       const name = prompt("新会话名称", "新会话");
       if (!name) return;
+      resetAnalysis();
       store.addSession(name.trim());
       renderState();
     },
@@ -63,12 +87,14 @@ function bindUiEvents() {
     onDeleteSession: () => {
       const session = store.getActiveSession();
       if (!confirm(`删除会话「${session.title}」？`)) return;
-      if (!store.deleteSession(session.id)) alert("至少保留一个会话。");
+      if (store.deleteSession(session.id)) resetAnalysis();
+      else alert("至少保留一个会话。");
       renderState();
     },
     onClearSession: () => {
       const session = store.getActiveSession();
       if (!confirm(`清空会话「${session.title}」的上下文？`)) return;
+      resetAnalysis();
       store.clearActiveSession();
       renderState();
     },
@@ -87,6 +113,18 @@ function bindUiEvents() {
   });
 }
 
+function resetAnalysis() {
+  if (!activeInput) return;
+  if (activeLogger && runLog.isRunning(activeLogger.runId)) activeLogger.log("analysis.cancelled");
+  activeLogger = null;
+  activeInput = null;
+  activeGuide = null;
+  ui.setBusy(ui.els.run, false, "查找下一步");
+  ui.els.result.classList.add("hidden");
+  ui.els.runInfo.classList.add("hidden");
+  ui.setStatus("");
+}
+
 async function runAnalysis() {
   const input = ui.getProblemInput();
   if (!input.problem) {
@@ -94,27 +132,81 @@ async function runAnalysis() {
     return;
   }
 
+  resetAnalysis();
+  activeInput = input;
   const settings = readCurrentSettings();
+  const logger = createAnalysisLogger(input, settings, runLog.record);
+  activeLogger = logger;
   store.saveSettings(settings);
   let fallback = rules.analyzeProblem(input.problem, input.place, input.selectedGroup);
+  logger.log("rules.initial_analysis", summarizeAnalysisForLog(fallback));
   let externalContext = { web: [], map: [], errors: [] };
 
   ui.setBusy(ui.els.run, true, "分析中");
-  ui.setStatus("正在检索本地资源数据库", "loading");
+  ui.setStatus("正在查找可联系的机构…", "loading");
 
   try {
-    const retrieval = await searchResourceDatabase(
-      input.problem,
-      input.place,
-      input.selectedGroup,
-      fallback.domains
-    );
+    const retrieval = await retrieveResources(input, fallback, settings, logger);
+    if (retrieval.tagSelection?.warning) {
+      externalContext.errors.push(retrieval.tagSelection.warning);
+    }
+    logger.log("resource.retrieval.result", {
+      needsDistrict: retrieval.needsDistrict,
+      strategy: retrieval.strategy,
+      tagMode: retrieval.tagMode,
+      matchedTags: retrieval.matchedTags,
+      expandedTags: retrieval.expandedTags,
+      diagnostics: retrieval.diagnostics,
+      results: retrieval.results,
+      tagSelection: retrieval.tagSelection
+    });
     fallback = rules.applyResourceRetrieval(fallback, retrieval);
+    logger.log("rules.after_resource_retrieval", summarizeAnalysisForLog(fallback));
   } catch (error) {
     externalContext.errors.push(`SQLite 标签检索失败：${error.message}`);
+    logger.log("resource.retrieval.error", { error: error.message });
   }
 
-  ui.setStatus("正在准备外部线索", "loading");
+  if (activeInput !== input) return;
+  if (fallback.needsDistrict) {
+    logger.log("analysis.needs_district");
+    ui.setBusy(ui.els.run, false, "查找下一步");
+    ui.requestDistrict();
+    return;
+  }
+
+  // Let the user act on local evidence while optional tools are still in flight.
+  if (fallback.guide) {
+    activeGuide = fallback;
+    fallback.source = "徐汇区及上海市公开文件";
+    input.place = fallback.place;
+    finishAnalysis(input.problem, fallback, "");
+    logger.log("guide.ready", { step: fallback.steps[0], sources: fallback.guide.sources.map((source) => source.title) });
+    ui.setBusy(ui.els.run, false, "查找下一步");
+  }
+
+  function present(analysis, message = "") {
+    if (activeInput !== input) return;
+    if (fallback.guide) {
+      // Do not rebuild the selected stage or reset a checklist already in use.
+      ui.renderSupplement({ ...analysis, modelNote: fallback.modelNote });
+      ui.setStatus("");
+    } else {
+      finishAnalysis(input.problem, analysis, message);
+      ui.setBusy(ui.els.run, false, "查找下一步");
+    }
+    const displayed = fallback.guide ? fallback : analysis;
+    logger.log("analysis.end", {
+      source: displayed.source,
+      step: displayed.steps[0],
+      checklist: displayed.takeawayChecklist,
+      queries: analysis.queries
+    });
+  }
+
+  const searches = [settings.useWebSearch && "网页", settings.useMapSearch && input.place && "地点"].filter(Boolean);
+  logger.log("external_context.start", { searches, queries: fallback.queries });
+  if (searches.length) ui.setStatus(`正在查找${searches.join("和")}线索…`, "loading");
 
   try {
     const collected = await collectExternalContext(input.problem, input.place, fallback, settings, rules);
@@ -122,27 +214,38 @@ async function runAnalysis() {
       ...collected,
       errors: [...externalContext.errors, ...(collected.errors || [])]
     };
+    logger.log("external_context.collected", summarizeExternalContextForLog(collected));
   } catch (error) {
     externalContext.errors.push(error.message);
+    logger.log("external_context.error", { error: error.message });
   }
 
+  if (activeInput !== input) return;
   if (settings.analysisMode === "local-only") {
     const analysis = {
       ...fallback,
       source: fallback.retrievalStrategy ? "SQLite 标签检索 + 本地拆解" : "本地规则",
       webResults: externalContext.web,
       mapResults: externalContext.map,
-      modelNote: "当前使用本地规则模式，未调用大模型。"
+      modelNote: fallback.modelNote || externalContext.errors.join("\n")
     };
-    finishAnalysis(input.problem, analysis, "本地规则已完成", "ready");
-    ui.setBusy(ui.els.run, false, "拆解并找路径");
+    logger.log("analysis.final.local_only", summarizeAnalysisForLog(analysis));
+    present(analysis);
     return;
   }
 
-  ui.setStatus("大模型正在拆解问题", "loading");
+  ui.setStatus(fallback.guide ? "正在补充检索线索…" : "正在整理下一步建议…", "loading");
 
   try {
+    logger.log("llm.analysis.request_prepared", {
+      supplement: Boolean(fallback.guide),
+      modelName: settings.modelName,
+      externalContext: summarizeExternalContextForLog(externalContext),
+      fallback: summarizeAnalysisForLog(fallback),
+      candidateResourceCount: fallback.paths.length
+    });
     const analysis = await analyzeWithModel({
+      onRequest: logger.requestObserver("analysis"),
       problem: input.problem,
       place: input.place,
       selectedGroup: input.selectedGroup,
@@ -160,9 +263,14 @@ async function runAnalysis() {
         score: path.score,
         reasons: path.reasons
       })),
-      prompt: config.prompts.problemAgent
+      prompt: fallback.guide ? config.prompts.guideSupplement : config.prompts.problemAgent
     });
-    finishAnalysis(input.problem, analysis, analysis.parseWarning ? "模型返回已诊断" : "大模型分析完成", analysis.parseWarning ? "error" : "ready");
+    logger.log("llm.analysis.raw_output", {
+      rawModelText: analysis.rawModelText || "",
+      parseWarning: analysis.parseWarning || false
+    });
+    logger.log("llm.analysis.normalized_output", summarizeAnalysisForLog(analysis));
+    present(analysis, analysis.parseWarning ? "已整理本地建议，可在结果中查看。" : "");
   } catch (error) {
     const analysis = {
       ...fallback,
@@ -175,36 +283,203 @@ async function runAnalysis() {
       mapResults: externalContext.map,
       modelNote: `大模型请求失败：${error.message}`
     };
-    finishAnalysis(input.problem, analysis, settings.analysisMode === "llm-only" ? "大模型失败" : "已用本地规则兜底", "error");
-  } finally {
-    ui.setBusy(ui.els.run, false, "拆解并找路径");
+    logger.log("llm.analysis.error", { error: error.message });
+    logger.log("analysis.final.llm_error_fallback", summarizeAnalysisForLog(analysis));
+    present(analysis, "暂时无法使用模型，已整理本地建议。");
   }
 }
 
-function finishAnalysis(problem, analysis, statusText, statusState) {
-  ui.renderAnalysis(analysis, store.getActiveSession());
+async function retrieveResources(input, fallback, settings, logger) {
+  const common = [input.problem, input.place, input.selectedGroup, fallback.domains];
+  if (settings.tagSearchMode === "rules") {
+    logger?.log("tag_selection.rules_only", { reason: "settings.tagSearchMode=rules" });
+    const retrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+    return {
+      ...retrieval,
+      tagSelection: {
+        requestedMode: "rules",
+        effectiveMode: "rules",
+        usedLlm: false,
+        autoReasons: []
+      }
+    };
+  }
+
+  if (settings.tagSearchMode === "llm") {
+    ui.setStatus("正在识别问题并查找机构…", "loading");
+    let plan;
+    try {
+      logger?.log("llm.tag_selection.request", {
+        mode: "llm",
+        modelName: settings.modelName,
+        problem: input.problem,
+        place: input.place,
+        selectedGroup: input.selectedGroup
+      });
+      plan = await runTagPlanner(input, settings, logger);
+      logger?.log("llm.tag_selection.output", {
+        tags: plan.tags,
+        summary: plan.summary,
+        parseWarning: plan.parseWarning || null,
+        rawModelText: plan.rawModelText
+      });
+      const retrieval = await searchResourceDatabase(...common, {
+        tagMode: "llm",
+        providedTags: plan.tags
+      });
+      return {
+        ...retrieval,
+        tagSelection: {
+          requestedMode: "llm",
+          effectiveMode: getTagSelectionEffectiveMode("llm", plan),
+          usedLlm: true,
+          autoReasons: [],
+          llmSummary: plan.summary,
+          rawModelText: plan.rawModelText,
+          warning: plan.parseWarning || ""
+        }
+      };
+    } catch (error) {
+      if (plan) throw error;
+      logger?.log("llm.tag_selection.error", {
+        mode: "llm",
+        error: error.message,
+        rawModelText: error.rawModelText || ""
+      });
+      const retrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+      return {
+        ...retrieval,
+        tagSelection: {
+          requestedMode: "llm",
+          effectiveMode: "rules-fallback",
+          usedLlm: false,
+          autoReasons: [],
+          warning: `LLM 标签选择失败，已使用规则兜底：${error.message}`,
+          rawModelText: error.rawModelText || ""
+        }
+      };
+    }
+  }
+
+  const ruleRetrieval = await searchResourceDatabase(...common, { tagMode: "rules" });
+  if (activeInput !== input) return ruleRetrieval;
+  const decision = evaluateRuleRetrieval(input.problem, ruleRetrieval, config.tagPlanner);
+  logger?.log("tag_selection.auto_rule_pass", {
+    decision,
+    diagnostics: ruleRetrieval.diagnostics,
+    matchedTags: ruleRetrieval.matchedTags,
+    results: ruleRetrieval.results
+  });
+  if (!decision.useLlm) {
+    return {
+      ...ruleRetrieval,
+      tagSelection: {
+        requestedMode: "auto",
+        effectiveMode: "rules",
+        usedLlm: false,
+        autoReasons: []
+      }
+    };
+  }
+
+  ui.setStatus("正在扩大查找范围…", "loading");
+  let plan;
+  try {
+    logger?.log("llm.tag_selection.request", {
+      mode: "auto",
+      modelName: settings.modelName,
+      reasons: decision.reasons,
+      problem: input.problem,
+      place: input.place,
+      selectedGroup: input.selectedGroup
+    });
+    plan = await runTagPlanner(input, settings, logger);
+    logger?.log("llm.tag_selection.output", {
+      tags: plan.tags,
+      summary: plan.summary,
+      parseWarning: plan.parseWarning || null,
+      rawModelText: plan.rawModelText
+    });
+    const retrieval = await searchResourceDatabase(...common, {
+      tagMode: "combined",
+      providedTags: plan.tags
+    });
+    return {
+      ...retrieval,
+      tagSelection: {
+        requestedMode: "auto",
+        effectiveMode: getTagSelectionEffectiveMode("combined", plan),
+        usedLlm: true,
+        autoReasons: decision.reasons,
+        llmSummary: plan.summary,
+        rawModelText: plan.rawModelText,
+        warning: plan.parseWarning || ""
+      }
+    };
+  } catch (error) {
+    logger?.log(plan ? "resource.retrieval.error" : "llm.tag_selection.error", {
+      mode: "auto",
+      error: error.message,
+      rawModelText: error.rawModelText || ""
+    });
+    return {
+      ...ruleRetrieval,
+      tagSelection: {
+        requestedMode: "auto",
+        effectiveMode: "rules-fallback",
+        usedLlm: false,
+        autoReasons: decision.reasons,
+        warning: `自动补充标签失败，已保留规则结果：${error.message}`,
+        rawModelText: error.rawModelText || ""
+      }
+    };
+  }
+}
+
+function runTagPlanner(input, settings, logger) {
+  return selectTagsWithModel({
+    onRequest: logger.requestObserver("tag_selection"),
+    problem: input.problem,
+    place: input.place,
+    selectedGroup: input.selectedGroup,
+    settings,
+    tagCatalog: config.tagCatalog,
+    plannerConfig: config.tagPlanner,
+    prompt: config.prompts.tagSelector,
+    session: store.getActiveSession(),
+    memories: store.getMemories()
+  });
+}
+
+function getTagSelectionEffectiveMode(defaultMode, plan) {
+  return plan?.fallbackMode === "text-mentions" ? "text-fallback" : defaultMode;
+}
+
+function finishAnalysis(problem, analysis, statusText) {
+  ui.renderAnalysis(analysis);
   store.saveTurn(problem, analysis);
   renderState();
-  ui.setStatus(statusText, statusState);
+  ui.setStatus(statusText);
+  ui.focusResult();
 }
 
 async function refreshModels({ quiet }) {
   const settings = readCurrentSettings();
   ui.setBusy(ui.els.loadModels, true, "读取中");
-  if (!quiet) ui.setStatus("正在读取模型列表", "loading");
+  if (!quiet) ui.setSettingsMessage("正在读取模型列表…");
   try {
     const models = await fetchModels(settings);
     ui.populateModelSelect(models, settings.modelName);
-    const selected = ui.els.modelSelect.value || models.find((model) => !/embed|embedding/i.test(model)) || models[0];
+    const selected = ui.els.modelSelect.value || models.find((model) => !/embed|embedding/i.test(model)) || models[0] || "";
     ui.els.modelSelect.value = selected;
+    ui.setConnection(models.includes(selected), selected);
     ui.els.manualModelName.value = "";
     store.saveSettings({ ...readCurrentSettings(), modelName: selected, manualModelName: "" });
     ui.setSettingsMessage(`已读取 ${models.length} 个模型。`, "ready");
-    if (!quiet) ui.setStatus("模型列表读取成功", "ready");
   } catch (error) {
+    ui.setConnection(false);
     ui.populateModelSelect([settings.modelName], settings.modelName);
     ui.setSettingsMessage(`模型列表读取失败：${error.message}`, "error");
-    if (!quiet) ui.setStatus("读取模型失败", "error");
   } finally {
     ui.setBusy(ui.els.loadModels, false, "读取模型");
   }
@@ -214,7 +489,7 @@ async function testConnection() {
   const settings = readCurrentSettings();
   store.saveSettings(settings);
   ui.setBusy(ui.els.testConnection, true, "测试中");
-  ui.setStatus("正在测试模型连接", "loading");
+  ui.setSettingsMessage("正在测试模型连接…");
   try {
     const reply = await callChatCompletion(
       settings,
@@ -224,11 +499,11 @@ async function testConnection() {
       ],
       { maxTokens: 64, timeoutSec: Math.min(settings.timeoutSec, 60) }
     );
+    ui.setConnection(true, settings.modelName);
     ui.setSettingsMessage(`连接成功：${reply.content.slice(0, 80)}`, "ready");
-    ui.setStatus("模型连接成功", "ready");
   } catch (error) {
+    ui.setConnection(false);
     ui.setSettingsMessage(`连接失败：${error.message}`, "error");
-    ui.setStatus("模型连接失败", "error");
   } finally {
     ui.setBusy(ui.els.testConnection, false, "测试连接");
   }
@@ -237,7 +512,7 @@ async function testConnection() {
 async function compressActiveSession() {
   const session = store.getActiveSession();
   if (!session.turns.length) {
-    ui.setSettingsMessage("当前会话没有可压缩内容。", "error");
+    ui.els.sessionMessage.textContent = "当前会话没有可压缩内容。";
     return;
   }
 
@@ -254,10 +529,10 @@ async function compressActiveSession() {
       { maxTokens: 360, timeoutSec: Math.min(settings.timeoutSec, 90) }
     );
     store.updateActiveSummary(response.content.trim().slice(0, 900));
-    ui.setSettingsMessage("会话已压缩。", "ready");
+    ui.els.sessionMessage.textContent = "会话已压缩。";
   } catch (error) {
     store.updateActiveSummary(store.buildLocalSessionSummary(session));
-    ui.setSettingsMessage(`大模型压缩失败，已使用本地摘要：${error.message}`, "error");
+    ui.els.sessionMessage.textContent = `大模型压缩失败，已使用本地摘要：${error.message}`;
   } finally {
     ui.setBusy(ui.els.compressSession, false, "压缩");
     renderState();

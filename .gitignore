@@ -5,3 +5,4 @@ data/*.db-*
 logs/*.jsonl
 logs/*.log
 待实现.txt
+reminder/*.txt

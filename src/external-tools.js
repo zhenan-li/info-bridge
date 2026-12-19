@@ -18,7 +18,7 @@ export async function collectExternalContext(problem, place, fallback, settings,
     context.web.push(...queries.flatMap(buildSearchLinks));
   }
 
-  if (settings.useMapSearch) {
+  if (settings.useMapSearch && place) {
     const mapQueries = rules.inferMapQueries(problem, fallback).slice(0, 5);
     try {
       const result = await searchMap(place, mapQueries, settings.mapRadius);
@@ -33,7 +33,7 @@ export async function collectExternalContext(problem, place, fallback, settings,
   return context;
 }
 
-export async function searchResourceDatabase(problem, place, selectedGroup, domains) {
+export async function searchResourceDatabase(problem, place, selectedGroup, domains, options = {}) {
   const response = await fetch("/api/resource-search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -42,6 +42,8 @@ export async function searchResourceDatabase(problem, place, selectedGroup, doma
       place,
       selectedGroup,
       domains,
+      tagMode: options.tagMode || "rules",
+      providedTags: options.providedTags || [],
       limit: 6
     })
   });

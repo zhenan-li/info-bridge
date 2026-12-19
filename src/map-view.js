@@ -3,17 +3,17 @@ let markerLayer = null;
 
 export function renderMapView({ section, container, message, results }) {
   const points = (results || [])
-    .map((item) => ({
-      ...item,
-      lat: Number(item.lat),
-      lon: Number(item.lon)
-    }))
-    .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+    .map(normalizePoint)
+    .filter(Boolean)
+    .slice(0, 30);
 
   if (!points.length) {
+    const linkCount = (results || []).filter((item) => item?.url).length;
     section.classList.remove("hidden");
     container.classList.add("hidden");
-    message.textContent = "暂无可标注坐标，已在上方提供外部地图搜索链接。";
+    message.textContent = linkCount
+      ? `有 ${linkCount} 条地图线索可打开核验，暂无可标注的坐标。`
+      : "暂无可标注的坐标。";
     clearMap();
     return;
   }
@@ -24,7 +24,7 @@ export function renderMapView({ section, container, message, results }) {
 
   if (!window.L) {
     container.classList.add("hidden");
-    message.textContent = "地图组件未加载，可能是网络阻止了 Leaflet 资源；请使用上方地图链接核验。";
+    message.textContent = "地图暂不可用，可打开下方的地图链接。";
     return;
   }
 
@@ -70,6 +70,67 @@ function buildPopup(point) {
   const query = point.query ? `<p><strong>来源词：</strong>${escapeHtml(point.query)}</p>` : "";
   const link = point.url ? `<a href="${escapeAttribute(point.url)}" target="_blank" rel="noreferrer">打开地图链接</a>` : "";
   return `<strong>${title}</strong><p>${address}</p>${query}${link}`;
+}
+
+function normalizePoint(item) {
+  if (!item || typeof item !== "object") return null;
+  const coordinates = readCoordinates(item) || readCoordinatesFromUrl(item.url);
+  if (!coordinates) return null;
+  return {
+    ...item,
+    lat: coordinates.lat,
+    lon: coordinates.lon
+  };
+}
+
+function readCoordinates(item) {
+  const lat = firstFiniteNumber(item.lat, item.latitude, item.y, item?.center?.lat);
+  const lon = firstFiniteNumber(item.lon, item.lng, item.longitude, item.x, item?.center?.lon, item?.center?.lng);
+  if (isValidCoordinate(lat, lon)) return { lat, lon };
+
+  const coordinates = item.geojson?.coordinates || item.geometry?.coordinates;
+  if (Array.isArray(coordinates) && coordinates.length >= 2) {
+    const geoLon = Number(coordinates[0]);
+    const geoLat = Number(coordinates[1]);
+    if (isValidCoordinate(geoLat, geoLon)) return { lat: geoLat, lon: geoLon };
+  }
+  return null;
+}
+
+function readCoordinatesFromUrl(url) {
+  const text = String(url || "");
+  const mlat = text.match(/[?&#]mlat=(-?\d+(?:\.\d+)?)/i);
+  const mlon = text.match(/[?&#]mlon=(-?\d+(?:\.\d+)?)/i);
+  if (mlat && mlon) {
+    const lat = Number(mlat[1]);
+    const lon = Number(mlon[1]);
+    if (isValidCoordinate(lat, lon)) return { lat, lon };
+  }
+
+  const hash = text.match(/#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/i);
+  if (hash) {
+    const lat = Number(hash[1]);
+    const lon = Number(hash[2]);
+    if (isValidCoordinate(lat, lon)) return { lat, lon };
+  }
+  return null;
+}
+
+function firstFiniteNumber(...values) {
+  for (const value of values) {
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return Number.NaN;
+}
+
+function isValidCoordinate(lat, lon) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  );
 }
 
 function escapeHtml(value) {

@@ -6,8 +6,10 @@
   "temperature": 0.2,
   "maxTokens": 1600,
   "timeoutSec": 180,
+  "modelCheckTimeoutSec": 8,
   "mapRadius": 5000,
   "transportMode": "auto",
+  "tagSearchMode": "auto",
   "analysisMode": "llm-first",
   "useWebSearch": true,
   "useMapSearch": true
