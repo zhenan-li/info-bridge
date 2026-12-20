@@ -6,13 +6,9 @@
 
 **你只需要说清楚自己遇到了什么困难。至于资源在哪里、怎么找、该联系谁，就让技术来帮忙。**
 
-「我想改体育中考项目，该找谁？」学生不必先弄懂教育局的科室分工。InfoBridge 的目标是根据学生所在的地区和申报进度，给出有官方出处的咨询电话和一句可以直接照着问的话。
-
 I want everyone facing a difficulty to be able to find and use the public and community services that can help them.
 
 **Describe the problem in your own words. Let technology help you find what support is available, where to get it, and whom to contact.**
-
-A student asking “Who can I talk to about changing my PE exam event?” shouldn't have to learn how the local education bureau is organized. InfoBridge aims to use the student's district and registration status to find an official contact number and suggest a clear question for that first call.
 
 InfoBridge is a local-first prototype for turning everyday public-service problems into actionable resource paths.
 
