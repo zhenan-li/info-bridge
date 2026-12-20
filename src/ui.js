@@ -2,7 +2,7 @@ import { $, $$, clampNumber, escapeAttribute, escapeHtml } from "./utils.js";
 import { renderMapView } from "./map-view.js";
 import { formatPhone } from "./exam-guide.mjs";
 
-export function createUi({ defaultSettings, domainLabels }) {
+export function createUi({ defaultSettings }) {
   const els = {
     problem: $("#problem"),
     place: $("#place"),
@@ -96,33 +96,17 @@ export function createUi({ defaultSettings, domainLabels }) {
   let mapResults = [];
 
   function bindEvents(callbacks) {
-    els.guideStage.addEventListener("change", () => callbacks.onGuideStage(els.guideStage.value));
-    els.copyQuestion.addEventListener("click", () => copyText(els.copyQuestion, els.copyQuestion.dataset.question, "复制问法"));
-    const region = $("#region");
-    $("#regionForm").addEventListener("submit", (event) => {
-      event.preventDefault();
-      region.open = false;
-      els.problem.focus();
-    });
-    els.place.addEventListener("input", () => {
-      callbacks.onReset();
-      updateLocation();
-    });
-    document.addEventListener("click", (event) => {
-      if (!region.contains(event.target)) region.open = false;
-    });
-    region.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") region.open = false;
-    });
     els.apiBaseUrl.addEventListener("input", () => {
       els.apiKey.value = "";
       setConnection(false);
     });
-    els.result.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-source]");
-      if (!button) return;
-      $("#sourceDetails").open = true;
-      els.officialSources.children[Number(button.dataset.source)]?.querySelector("a")?.focus();
+    els.guideStage.addEventListener("change", () => callbacks.onGuideStage(els.guideStage.value));
+    els.copyQuestion.addEventListener("click", () => copyText(els.copyQuestion, els.copyQuestion.dataset.question, "复制问法"));
+    $("#showSources").addEventListener("click", () => {
+      const details = $("#sourceDetails");
+      details.open = true;
+      details.querySelector("summary").focus({ preventScroll: true });
+      details.scrollIntoView({ block: "start" });
     });
     els.problemForm.addEventListener("input", callbacks.onReset);
     window.addEventListener("hashchange", showPage);
@@ -130,9 +114,8 @@ export function createUi({ defaultSettings, domainLabels }) {
     $$(".example").forEach((button) => {
       button.addEventListener("click", () => {
         callbacks.onReset();
-        els.problem.value = button.querySelector(".example-query").textContent;
-        if (button.dataset.place) els.place.value = button.dataset.place;
-        updateLocation();
+        els.problem.value = button.dataset.example;
+        els.place.value = button.dataset.place || "";
         els.group.value = "auto";
         els.problem.focus();
       });
@@ -166,12 +149,7 @@ export function createUi({ defaultSettings, domainLabels }) {
     els.addMemory.addEventListener("click", callbacks.onAddMemory);
   }
 
-  function updateLocation() {
-    $("#placeName").textContent = els.place.value.trim() || "办理地区";
-  }
-
   function requestDistrict() {
-    $("#region").open = true;
     setStatus("体育中考在哪个区组织？请填写学籍所在区，个别报名考生填写报名区。");
     els.place.focus();
   }
@@ -233,21 +211,12 @@ export function createUi({ defaultSettings, domainLabels }) {
   function renderAnalysis(analysis) {
     els.result.querySelectorAll("details[open]").forEach((detail) => { detail.open = false; });
     els.result.classList.remove("hidden");
-    $("#casePanel").hidden = !analysis.guide;
-    els.nextTitle.textContent = analysis.guide ? "体育中考项目能改吗？" : analysis.intention || "办理建议";
-    const year = analysis.guide?.year || analysis.guide?.sources.find((s) => s.evidence.type === "exam")?.evidence.examYear;
-    $("#topic").textContent = analysis.guide
-      ? ["教育考试", "体育中考", year && year + " 年"].filter(Boolean).join("  ›  ")
-      : analysis.domains.slice(0, 2).map((key) => domainLabels[key] || key).join("  ›  ");
-    els.runLabel.textContent = "重新查询";
+    els.guideStageLabel.classList.toggle("hidden", !analysis.guide);
     els.guideRule.classList.toggle("hidden", !analysis.guide);
     els.guideActions.classList.toggle("hidden", !analysis.guide);
     els.guideStage.replaceChildren();
     if (analysis.guide) {
-      for (const stage of analysis.guide.stages) {
-        const label = stage.id === "unknown" ? "不清楚是否已正式选定" : stage.label;
-        els.guideStage.add(new Option(label, stage.id));
-      }
+      for (const stage of analysis.guide.stages) els.guideStage.add(new Option(stage.label, stage.id));
     }
     renderPlan(analysis);
     renderSources(analysis.guide?.sources || []);
@@ -257,7 +226,7 @@ export function createUi({ defaultSettings, domainLabels }) {
     renderSupplement(analysis);
   }
 
-  function renderContact(contact) {
+  function renderContact(contact, primary) {
     const line = document.createElement("div");
     line.className = "phone-line";
     const phone = document.createElement("a");
@@ -271,44 +240,9 @@ export function createUi({ defaultSettings, domainLabels }) {
     source.rel = "noreferrer";
     source.textContent = "出处";
     source.setAttribute("aria-label", contact.label + "号码出处");
+    if (primary) phone.className = "call-link";
     line.append(phone, role, source);
     return line;
-  }
-
-  function reference(index) {
-    return `<button class="reference" type="button" data-source="${index}" aria-label="查看依据 ${index + 1}">[${index + 1}]</button>`;
-  }
-
-  function renderCitations(analysis) {
-    const { sources } = analysis.guide;
-    const documents = sources.filter((s) => ["policy", "exam"].includes(s.evidence.type));
-    if (!documents.length) {
-      $("#citations").textContent = "本届规定待核实";
-      return;
-    }
-    const date = documents.map((s) => s.verifiedAt).sort()[0];
-    $("#citations").innerHTML = "<h2>文件依据</h2>" + documents.map((s) => `
-      <article class="citation">
-        ${reference(sources.indexOf(s))}
-        <div><a href="${escapeAttribute(s.url)}" target="_blank" rel="noreferrer">${escapeHtml(s.title)}<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg></a>
-        <span>${escapeHtml(s.publisher)}</span>
-        <p>“${escapeHtml(s.evidence.extracts[0][1])}”</p></div>
-      </article>`).join("") + `<div class="verified"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#CalendarCheck"/></svg>核对日期：${escapeHtml(date)}</div>`;
-    els.guideRule.insertAdjacentHTML("beforeend", documents.map((s) => reference(sources.indexOf(s))).join(""));
-  }
-
-  function primaryContact({ phone, guide }) {
-    const index = guide.sources.findIndex((s) => s.url === phone.url);
-    const backup = guide.contacts.find((c) => c !== phone && c.type === phone.type);
-    const name = phone.type === "consultation" ? "徐汇区教育局 · " + phone.label : phone.label;
-    const tel = (c) => "tel:" + c.value.replace(/-/g, "");
-    els.callContact.innerHTML = `
-      <div class="contact-name">${escapeHtml(name)}${index >= 0 ? reference(index) : ""}</div>
-      <div class="number-line"><a class="number" href="${escapeAttribute(tel(phone))}">${escapeHtml(formatPhone(phone))}</a>
-        <a class="call-link primary-button" href="${escapeAttribute(tel(phone))}"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Phone"/></svg>拨打电话</a>
-      </div>
-      ${phone.hours ? `<p class="muted">${escapeHtml(phone.hours)}</p>` : ""}
-      ${backup ? `<p class="muted">如未接通，可改拨 <a href="${escapeAttribute(tel(backup))}">${escapeHtml(formatPhone(backup))}</a></p>` : ""}`;
   }
 
   function renderSources(sources) {
@@ -338,14 +272,12 @@ export function createUi({ defaultSettings, domainLabels }) {
     els.copyQuestion.dataset.question = analysis.ask || "";
     if (analysis.guide) {
       els.guideStage.value = analysis.stageId;
-      renderCitations(analysis);
-      $("#askHeading").textContent = analysis.phone ? "电话里这样问" : "可以这样问";
-      if (analysis.phone) primaryContact(analysis);
+      if (analysis.phone) els.callContact.append(renderContact(analysis.phone, true));
       for (const item of analysis.guide.contacts) {
-        if (item !== analysis.phone) els.otherContacts.append(renderContact(item));
+        if (item !== analysis.phone) els.otherContacts.append(renderContact(item, false));
       }
     }
-    const contact = analysis.guide ? [["问法", analysis.ask], ["目标", analysis.goal]] : primary && [
+    const contact = analysis.guide ? [["可以问", analysis.ask], ["目标", analysis.goal]] : primary && [
       ["联系入口", primary.name],
       ["可确认", primary.canHelp[0]]
     ];
@@ -457,11 +389,11 @@ export function createUi({ defaultSettings, domainLabels }) {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      button.lastChild.textContent = "已复制";
+      button.textContent = "已复制";
     } catch {
-      button.lastChild.textContent = "未复制";
+      button.textContent = "未复制";
     }
-    window.setTimeout(() => (button.lastChild.textContent = label), 1200);
+    window.setTimeout(() => (button.textContent = label), 1200);
   }
 
   function renderList(container, items) {
@@ -510,7 +442,6 @@ export function createUi({ defaultSettings, domainLabels }) {
     els.sessionSelect.innerHTML = sessions.map((session) => `<option value="${escapeAttribute(session.id)}">${escapeHtml(session.title)}</option>`).join("");
     els.sessionSelect.value = activeSessionId;
     const active = sessions.find((session) => session.id === activeSessionId) || sessions[0];
-    $("#sessionName").textContent = active?.title || "会话";
     els.sessionSummary.value = active?.summary || "";
   }
 
@@ -528,12 +459,9 @@ export function createUi({ defaultSettings, domainLabels }) {
   function setBusy(button, isBusy, text) {
     button.disabled = isBusy;
     if (button === els.run) {
-      els.runLabel.textContent = isBusy ? text : els.result.classList.contains("hidden") ? "查询办理方式" : "重新查询";
+      els.runLabel.textContent = text;
       els.clear.disabled = isBusy;
-      if (isBusy) {
-        $("#topic").textContent = "";
-        els.runInfo.classList.remove("hidden");
-      }
+      if (isBusy) els.runInfo.classList.remove("hidden");
       if (isBusy) els.result.classList.add("hidden");
     } else {
       button.textContent = text;

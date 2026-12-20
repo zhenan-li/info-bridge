@@ -170,6 +170,11 @@ export function parseModelJson(content) {
 }
 
 function normalizeModelAnalysis(modelData, fallback, settings, externalContext, rawText) {
+  const steps = pickArray(modelData.steps, fallback.steps).slice(0, 8);
+  const normalizeItem = (item) => item.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "");
+  const stepKeys = new Set(steps.map(normalizeItem));
+  const withoutSteps = (items) => items.filter((item) => !stepKeys.has(normalizeItem(item)));
+  const checklist = withoutSteps(pickChecklist(modelData.takeawayChecklist ?? modelData.checklist, fallback.takeawayChecklist));
   return {
     ...fallback,
     source: `大模型：${settings.modelName}`,
@@ -180,8 +185,8 @@ function normalizeModelAnalysis(modelData, fallback, settings, externalContext, 
     constraints: pickArray(modelData.constraints, fallback.constraints).slice(0, 6),
     missingFacts: pickArray(modelData.missingFacts, fallback.missingFacts).slice(0, 6),
     paths: normalizeModelPaths(modelData.paths, fallback.paths),
-    steps: pickArray(modelData.steps, fallback.steps).slice(0, 8),
-    takeawayChecklist: pickChecklist(modelData.takeawayChecklist ?? modelData.checklist, fallback.takeawayChecklist).slice(0, 8),
+    steps,
+    takeawayChecklist: (checklist.length ? checklist : withoutSteps(fallback.takeawayChecklist)).slice(0, 8),
     queries: pickArray(modelData.queries, fallback.queries).slice(0, 8),
     webResults: externalContext.web,
     mapResults: externalContext.map,

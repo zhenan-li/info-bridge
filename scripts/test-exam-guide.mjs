@@ -18,15 +18,21 @@ const initial = plan(question + "，学校不知道流程。");
 assert.equal(initial.stageId, "unknown");
 assert.equal(initial.phone.value, "021-64410010");
 assert.equal(initial.phone.type, "consultation");
-assert.match(initial.rule, /选定后不得更改/);
+assert.match(initial.rule, /无特殊情况.*通常按原申报执行.*徐汇区教育局.*确认/);
+assert.doesNotMatch(initial.rule, /不得更改|无法更改|一定能改/);
+assert.match(initial.steps[0], /徐汇区教育局体育考试咨询电话/);
 assert.match(initial.ask, /哪一步算正式选定/);
+assert.match(initial.ask, /调整或核查/);
 assert.match(initial.steps[1], /021-54894733/);
-assert.ok(initial.takeawayChecklist.includes(initial.rule));
-assert.ok(initial.takeawayChecklist.some((line) => line.includes(initial.ask)));
+for (const content of [initial.rule, initial.ask, ...initial.steps]) {
+  assert.ok(!initial.takeawayChecklist.join("\n").includes(content));
+}
+assert.doesNotMatch(initial.takeawayChecklist.join("\n"), /电话|转接|拨打/);
 assert.equal(plan("中招报名已经确认，" + question).stageId, "unknown");
 assert.equal(plan(question + "，报过名了").stageId, "unknown");
 assert.equal(plan(question + "，还没有确认").stageId, "draft");
 assert.equal(plan(question + "，申报表已交").stageId, "confirmed");
+assert.match(plan(question + "，申报表已交").ask, /是否有调整或核查流程/);
 assert.equal(plan(question + "，我已签字，学校还没上报").stageId, "confirmed");
 assert.equal(plan(question + "，确认上交了，学校还没提交").stageId, "confirmed");
 assert.equal(plan(question + "，我是返沪生").phone.value, "021-54361041");
@@ -42,17 +48,17 @@ for (const next of [
   plan("明年" + question),
   plan(question, exam, new Date("2026-12-31T16:01:00Z"))
 ]) {
-  assert.match(next.rule, /选定后不得更改.*待核实/);
+  assert.match(next.rule, /通常按原申报执行.*待核实/);
   assert.equal(formatPhone(next.phone), "021-64872222 转 1011");
   assert.equal(next.phone.type, "referral");
   assert.doesNotMatch(next.takeawayChecklist.join(""), /64410010|54894733|54361041/);
 }
-assert.doesNotMatch(plan("2030年" + question).rule, /不得更改/);
+assert.doesNotMatch(plan("2030年" + question).rule, /按原申报执行/);
 const stale = { ...exam, sources: exam.sources.map((source) => ({ ...source, status: "stale" })) };
 const unverified = plan(question, stale);
 assert.ok(!unverified.phone);
 assert.match(unverified.rule, /待核实/);
-assert.doesNotMatch(unverified.takeawayChecklist.join(""), /021-|不得更改/);
+assert.doesNotMatch(unverified.takeawayChecklist.join(""), /021-|按原申报执行/);
 for (const retrieval of [{ needsDistrict: true }, { results: [{ guide: "sportsExamChange" }] }]) {
   const decision = evaluateRuleRetrieval(question, retrieval, { automaticTrigger: { lowTopScore: 100 } });
   assert.equal(decision.useLlm, false);

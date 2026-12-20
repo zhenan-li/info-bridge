@@ -33,7 +33,7 @@ async function boot() {
     ui.renderSessions(store.getSessions(), store.getActiveSessionId());
     ui.renderMemories(store.getMemories(), deleteMemory);
     bindUiEvents();
-    ui.setBusy(ui.els.run, false);
+    ui.setBusy(ui.els.run, false, "查找下一步");
     ui.setStatus("");
     await refreshModels({ quiet: true });
   } catch (error) {
@@ -119,8 +119,8 @@ function resetAnalysis() {
   activeLogger = null;
   activeInput = null;
   activeGuide = null;
+  ui.setBusy(ui.els.run, false, "查找下一步");
   ui.els.result.classList.add("hidden");
-  ui.setBusy(ui.els.run, false);
   ui.els.runInfo.classList.add("hidden");
   ui.setStatus("");
 }
@@ -170,7 +170,7 @@ async function runAnalysis() {
   if (activeInput !== input) return;
   if (fallback.needsDistrict) {
     logger.log("analysis.needs_district");
-    ui.setBusy(ui.els.run, false);
+    ui.setBusy(ui.els.run, false, "查找下一步");
     ui.requestDistrict();
     return;
   }
@@ -182,7 +182,7 @@ async function runAnalysis() {
     input.place = fallback.place;
     finishAnalysis(input.problem, fallback, "");
     logger.log("guide.ready", { step: fallback.steps[0], sources: fallback.guide.sources.map((source) => source.title) });
-    ui.setBusy(ui.els.run, false);
+    ui.setBusy(ui.els.run, false, "查找下一步");
   }
 
   function present(analysis, message = "") {
@@ -193,7 +193,7 @@ async function runAnalysis() {
       ui.setStatus("");
     } else {
       finishAnalysis(input.problem, analysis, message);
-      ui.setBusy(ui.els.run, false);
+      ui.setBusy(ui.els.run, false, "查找下一步");
     }
     const displayed = fallback.guide ? fallback : analysis;
     logger.log("analysis.end", {

@@ -19,26 +19,22 @@
     <header class="site-header">
       <div class="topbar">
         <a href="#ask" class="brand" aria-label="InfoBridge 首页">
-          <svg width="42" height="34" viewBox="0 0 42 34" fill="var(--red)" aria-hidden="true">
-            <path d="M1 14h40v12h-2a4 4 0 0 0-8 0h-2a8 8 0 0 0-16 0h-2a4 4 0 0 0-8 0H1ZM1 10C11 10 13 3 21 3s10 7 20 7v3H1ZM0 28h42v2H0z"/>
+          <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+            <rect width="40" height="40" rx="11" fill="currentColor"/>
+            <g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">
+              <path d="M6 26h28M12 30V12m16 18V12M6 21l6-7q8 14 16 0l6 7"/>
+              <path d="M20 21v5" />
+            </g>
           </svg>
           InfoBridge
         </a>
         <nav class="toolbar" aria-label="主导航">
-          <a href="#ask" data-route="ask">办事查询</a>
-          <a href="#sessions" data-route="sessions">会话与记忆</a>
-          <a href="#logs" data-route="logs">运行日志</a>
+          <a href="#ask" data-route="ask"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Compass"/></svg>问题求助</a>
+          <a href="#sessions" data-route="sessions"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MessagesSquare"/></svg>会话与记忆</a>
+          <a href="#logs" data-route="logs"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>运行日志</a>
+          <a href="#settings" data-route="settings"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Settings2"/></svg>设置</a>
         </nav>
-        <details id="region">
-          <summary><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MapPin"/></svg><span id="placeName">办理地区</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ChevronDown"/></svg></summary>
-          <form id="regionForm">
-            <label class="field">办理地区（选填）
-              <input id="place" type="text" placeholder="例如：上海 徐汇" />
-            </label>
-            <button class="primary-button" type="submit">确定</button>
-          </form>
-        </details>
-        <a class="settings-link" href="#settings" data-route="settings"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Settings2"/></svg>设置</a>
+        <a class="model-state" href="#settings" id="connectionState">检查模型中</a>
       </div>
     </header>
 
@@ -46,16 +42,17 @@
       <section data-page="ask" aria-labelledby="problem-title">
         <div class="input-panel">
           <div class="ask-heading">
-            <h1 id="problem-title"><label for="problem">你想办什么事？</label></h1>
-            <a href="#sessions"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MessagesSquare"/></svg><span id="sessionName"></span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ChevronRight"/></svg></a>
+            <h1 id="problem-title"><label for="problem">你遇到了什么问题？</label></h1>
+            <img src="assets/city.svg" alt="" width="312" height="110">
           </div>
           <form id="problemForm">
-            <div class="question">
-              <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Search"/></svg>
-              <textarea id="problem" rows="3" aria-label="办事问题" required placeholder="例如：孩子的学籍和户籍不在同一个区，体育中考该在哪里考？"></textarea>
-              <button id="clear" class="icon-button" type="button" aria-label="清空提问" title="清空提问"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#X"/></svg></button>
-            </div>
+            <textarea id="problem" rows="4" required placeholder="例如：我在徐汇，想改体育中考项目，应该找谁？"></textarea>
+            <button id="clear" class="icon-button" type="button" aria-label="清空提问" title="清空提问"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#X"/></svg></button>
             <div class="actions">
+              <label class="inline-field">
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MapPin"/></svg>
+                <input id="place" type="text" placeholder="办理地区（选填）" aria-label="办理地区（选填）" />
+              </label>
               <label class="inline-field group-field">
                 <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#UserRound"/></svg>
                 <select id="group" aria-label="身份">
@@ -70,29 +67,36 @@
                 <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ChevronDown"/></svg>
               </label>
               <button id="run" class="primary-button" type="submit" disabled>
-                <span id="runLabel">查询办理方式</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowRight"/></svg>
+                <span id="runLabel">查找下一步</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowRight"/></svg>
               </button>
             </div>
           </form>
           <div id="runInfo" class="run-info hidden">
-            <span id="topic"></span>
             <p id="modelStatus" class="analysis-status" role="status"></p>
-            <a id="currentLog" href="#logs"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>本次运行日志 <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg></a>
+            <a id="currentLog" href="#logs"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Activity"/></svg>查看运行日志</a>
           </div>
           <div class="examples" aria-label="示例问题">
             <h2>常见问题</h2>
             <div class="example-grid">
-              <button class="example" type="button" data-place="上海市 · 徐汇区">
-                <span>教育考试</span><span class="example-query">我想改体育中考项目，学校不清楚流程，该找谁？</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              <button class="example" type="button" data-place="上海 徐汇" data-example="我想改上海徐汇区的体育中考项目，学校不知道流程，我需要找到真正管这个事情的部门。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#GraduationCap"/></svg></span>
+                <span><strong>体育中考改项</strong><small>学校不清楚流程，该联系谁？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
               </button>
-              <button class="example" type="button" data-place="上海 徐汇">
-                <span>助残服务</span><span class="example-query">家附近有哪些残障人士可以参加的康复活动？</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              <button class="example" type="button" data-place="上海 徐汇" data-example="我家附近有没有适合残障人士参加的康复训练、活动或者残疾人之家？我在上海徐汇。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Accessibility"/></svg></span>
+                <span><strong>附近康复活动</strong><small>附近有哪些残障人士康复资源？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
               </button>
-              <button class="example" type="button">
-                <span>养老照护</span><span class="example-query">家人行动不便，怎么申请辅具补贴和无障碍改造？</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              <button class="example" type="button" data-example="我爸行动不便，想申请辅具补贴和无障碍改造，不知道先找社区还是残联。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#HeartHandshake"/></svg></span>
+                <span><strong>辅具与无障碍改造</strong><small>为家人申请补贴，从哪里开始？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
               </button>
-              <button class="example" type="button">
-                <span>劳动权益</span><span class="example-query">公司拖欠工资，应该先投诉还是申请劳动仲裁？</span><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
+              <button class="example" type="button" data-example="公司拖欠工资，我不知道先投诉、仲裁还是找法律援助。">
+                <span class="example-icon"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#BriefcaseBusiness"/></svg></span>
+                <span><strong>欠薪维权</strong><small>工资被拖欠，先投诉还是仲裁？</small></span>
+                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowUpRight"/></svg>
               </button>
             </div>
           </div>
@@ -100,80 +104,78 @@
 
         <div id="result" class="result hidden">
           <section class="priority" aria-labelledby="nextTitle">
-            <h1 id="nextTitle" tabindex="-1"></h1>
-            <div id="guideRule" class="guide-rule hidden"></div>
-            <p id="nextStep" class="next-step"></p>
-            <div id="callContact" class="hidden"></div>
-            <div id="guideActions" class="hidden">
-              <h2 id="askHeading"></h2>
-              <button id="copyQuestion" class="copy-button" type="button"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Copy"/></svg>复制问法</button>
+            <div class="plan-heading">
+              <h2 id="nextTitle" tabindex="-1">先做这一步</h2>
+              <label id="guideStageLabel" class="hidden">我的情况
+                <select id="guideStage"></select>
+              </label>
             </div>
+            <p id="guideRule" class="guide-rule hidden"></p>
+            <p id="nextStep" class="next-step"></p>
+            <div id="callContact" class="contact-links hidden"></div>
             <dl id="firstContact" class="first-contact"></dl>
+            <div id="guideActions" class="hidden">
+              <button id="copyQuestion" class="copy-button" type="button">复制问法</button>
+              <button id="showSources" class="copy-button" type="button" aria-controls="sourceDetails">查看依据</button>
+            </div>
           </section>
-          <aside id="casePanel" hidden>
-            <label id="guideStageLabel">我的情况
-              <select id="guideStage"></select>
-            </label>
-            <div id="citations"></div>
-          </aside>
-          <div class="follow-up">
-            <details class="result-details">
-              <summary><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ListChecks"/></svg><span>行动清单</span><span id="checklistProgress" class="summary-meta" aria-live="polite"></span></summary>
-              <div class="detail-body">
-                <div id="takeawayChecklist" class="takeaway-list"></div>
-                <button id="copyChecklist" class="secondary-button" type="button">复制清单</button>
-              </div>
-            </details>
 
-            <details class="result-details">
-              <summary><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ContactRound"/></svg>其他行动与联系渠道</summary>
-              <div class="detail-body">
-                <section id="laterSteps">
-                  <h3>后续行动</h3>
-                  <ol id="steps" class="step-list" start="2"></ol>
-                </section>
-                <section>
-                  <h3>可联系的入口</h3>
-                  <div id="otherContacts"></div>
-                  <div id="paths" class="path-list"></div>
-                </section>
-              </div>
-            </details>
+          <details class="result-details">
+            <summary><span>行动清单</span><span id="checklistProgress" class="summary-meta" aria-live="polite"></span></summary>
+            <div class="detail-body">
+              <div id="takeawayChecklist" class="takeaway-list"></div>
+              <button id="copyChecklist" class="secondary-button" type="button">复制清单</button>
+            </div>
+          </details>
 
-            <details id="sourceDetails" class="result-details">
-              <summary><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#FileText"/></svg>来源与待核实信息</summary>
-              <div class="detail-body">
-                <div id="officialSources" class="hidden"></div>
-                <section id="modelNoteSection" class="hidden">
-                  <h3>需要核实</h3>
-                  <p id="modelNote" class="model-note"></p>
-                </section>
-                <section id="questionsSection">
-                  <h3>还需确认</h3>
-                  <ul id="questions" class="question-list"></ul>
-                </section>
-                <section>
-                  <h3>网页线索</h3>
-                  <div id="searchResults" class="external-list"></div>
-                </section>
-                <section>
-                  <h3>搜索词</h3>
-                  <div id="queries" class="query-list"></div>
-                </section>
-              </div>
-            </details>
+          <details class="result-details">
+            <summary>其他行动与联系渠道</summary>
+            <div class="detail-body">
+              <section id="laterSteps">
+                <h3>后续行动</h3>
+                <ol id="steps" class="step-list" start="2"></ol>
+              </section>
+              <section>
+                <h3>可联系的入口</h3>
+                <div id="otherContacts"></div>
+                <div id="paths" class="path-list"></div>
+              </section>
+            </div>
+          </details>
 
-            <details id="mapDetails" class="result-details hidden">
-              <summary><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#MapPin"/></svg>建议地点与地图</summary>
-              <div class="detail-body">
-                <section id="mapViewSection">
-                  <div id="embeddedMap" class="embedded-map" aria-label="建议地点地图"></div>
-                  <p id="mapViewMessage" class="map-view-message"></p>
-                </section>
-                <div id="mapResults" class="external-list"></div>
-              </div>
-            </details>
-          </div>
+          <details id="sourceDetails" class="result-details">
+            <summary>来源与待核实信息</summary>
+            <div class="detail-body">
+              <div id="officialSources" class="hidden"></div>
+              <section id="modelNoteSection" class="hidden">
+                <h3>需要核实</h3>
+                <p id="modelNote" class="model-note"></p>
+              </section>
+              <section id="questionsSection">
+                <h3>还需确认</h3>
+                <ul id="questions" class="question-list"></ul>
+              </section>
+              <section>
+                <h3>网页线索</h3>
+                <div id="searchResults" class="external-list"></div>
+              </section>
+              <section>
+                <h3>搜索词</h3>
+                <div id="queries" class="query-list"></div>
+              </section>
+            </div>
+          </details>
+
+          <details id="mapDetails" class="result-details hidden">
+            <summary>建议地点与地图</summary>
+            <div class="detail-body">
+              <section id="mapViewSection">
+                <div id="embeddedMap" class="embedded-map" aria-label="建议地点地图"></div>
+                <p id="mapViewMessage" class="map-view-message"></p>
+              </section>
+              <div id="mapResults" class="external-list"></div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -223,9 +225,8 @@
         <div class="page-heading">
           <h1 id="logsTitle">运行日志</h1>
           <div class="log-actions">
-            <label class="privacy-control"><input id="maskLog" type="checkbox" checked /> 隐藏联系方式</label>
-            <button id="copyLog" class="secondary-button" type="button" disabled><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Copy"/></svg>复制摘要</button>
-            <select id="logRuns" aria-label="选择提问记录" hidden></select>
+            <label class="privacy-control"><input id="maskLog" type="checkbox" checked /> 演示脱敏</label>
+            <button id="copyLog" class="icon-button" type="button" aria-label="复制本次日志" title="复制本次日志" disabled><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Copy"/></svg></button>
             <button id="clearLogs" class="icon-button" type="button" aria-label="清空本页记录" title="清空本页记录" disabled><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#Trash2"/></svg></button>
           </div>
         </div>
@@ -235,27 +236,19 @@
           <a href="#ask">发起求助 <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowRight"/></svg></a>
         </div>
         <div id="logContent" hidden>
-          <div class="log-question">
-            <p id="logQuestion"></p>
-            <a id="returnToResult" href="#ask"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#ArrowLeft"/></svg>返回办事查询</a>
-          </div>
           <div class="log-controls">
+            <select id="logRuns" aria-label="选择提问记录"></select>
             <span id="runState" role="status"></span>
-            <div id="logMeta"></div>
           </div>
-          <div class="log-columns">
-            <div>
-              <div class="log-heading"><h2>执行过程</h2><span id="stepCount"></span></div>
-              <ol id="timeline" aria-label="执行过程"></ol>
-            </div>
-            <section id="inspector" aria-label="步骤详情"></section>
-          </div>
+          <p id="logQuestion"></p>
+          <div id="logMeta"></div>
+          <ol id="timeline" aria-label="执行过程"></ol>
         </div>
         <p id="logMessage" role="status"></p>
       </section>
 
       <section data-page="settings" aria-labelledby="settingsTitle" hidden>
-        <div class="page-heading"><h1 id="settingsTitle">设置</h1><span class="muted" id="connectionState">检查模型中</span></div>
+        <h1 id="settingsTitle">设置</h1>
         <div class="split-view">
           <section class="side-section">
             <h2>模型连接</h2>
@@ -270,7 +263,7 @@
             </label>
 
             <label class="field">
-              <span>API Key（仅当前标签页）</span>
+          <span>API Key（仅当前标签页）</span>
               <input id="apiKey" type="password" placeholder="本地模型可留空" autocomplete="off" />
             </label>
             <div class="button-row">

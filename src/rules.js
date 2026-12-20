@@ -23,7 +23,7 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
     const paths = scorePaths(normalized, domains, inferredGroup);
     const steps = buildActionSteps(paths, intention);
     const queries = buildQueries(problem, place, paths, domains);
-    const takeawayChecklist = buildTakeawayChecklist(place, paths, intention, missingFacts, queries);
+    const takeawayChecklist = buildTakeawayChecklist(place, intention, missingFacts);
 
     return {
       problem,
@@ -88,7 +88,7 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
       ...result,
       steps: buildActionSteps(result.paths, analysis.intention),
       queries,
-      takeawayChecklist: buildTakeawayChecklist(place, retrieval.results, analysis.intention, analysis.missingFacts, queries)
+      takeawayChecklist: buildTakeawayChecklist(place, analysis.intention, analysis.missingFacts)
     };
   }
 
@@ -195,38 +195,13 @@ export function createRulesEngine({ resourceGraph, domainLabels, groupLabels, pa
     return [...new Set(queries)].slice(0, 8);
   }
 
-  function buildTakeawayChecklist(place, paths, intention, missingFacts, queries) {
-    const location = place || "所在地";
-    const primary = paths[0];
-    const second = paths[1];
-    const checklist = [
-      `写清一句话诉求：我在${location}，目标是「${intention}」。`
+  function buildTakeawayChecklist(place, intention, missingFacts) {
+    return [
+      place ? `办理地区：${place}。` : "办理地区（市、区或街道）。",
+      `一句话诉求：${intention}。`,
+      "事情发生的时间、当前办理进度，以及已有的相关材料。",
+      ...(missingFacts || []).slice(0, 2)
     ];
-
-    if (missingFacts?.length) {
-      checklist.push(`先补齐关键信息：${missingFacts.slice(0, 2).join("；")}。`);
-    }
-
-    checklist.push(
-      primary
-        ? `优先联系「${primary.name}」，询问是否归口、若不归口谁管、能否给负责科室或工单编号。`
-        : "优先通过 12345、本地政务平台或社区事务受理窗口建立可追踪工单。"
-    );
-
-    checklist.push("记录核验过程：网页链接、电话时间、接线部门、答复原话、工单编号和材料清单。");
-
-    if (second) {
-      checklist.push(`如果第一条路径答复含糊，平行联系「${second.name}」交叉核验。`);
-    } else {
-      checklist.push("如果答复含糊，追问政策依据、负责科室、办理窗口和预计答复时间。");
-    }
-
-    if (queries?.[0]) {
-      checklist.push(`用官方渠道复核搜索词：「${queries[0]}」。`);
-    }
-
-    checklist.push("不要只听口头结论；无法办理时要求说明原因、依据和下一步可转办入口。");
-    return [...new Set(checklist)].slice(0, 7);
   }
 
   function inferSearchNoun(problem, domains) {
