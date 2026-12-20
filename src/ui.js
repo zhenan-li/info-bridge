@@ -209,6 +209,7 @@ export function createUi({ defaultSettings }) {
   }
 
   function renderAnalysis(analysis) {
+    setChecklistStatus("");
     els.result.querySelectorAll("details[open]").forEach((detail) => { detail.open = false; });
     els.result.classList.remove("hidden");
     els.guideStageLabel.classList.toggle("hidden", !analysis.guide);
@@ -344,7 +345,15 @@ export function createUi({ defaultSettings }) {
       .join("");
   }
 
-  function renderTakeawayChecklist(items) {
+  function setChecklistStatus(text) {
+    const status = $("#checklistStatus");
+    status.textContent = text;
+    status.classList.toggle("hidden", !text);
+  }
+
+  function renderTakeawayChecklist(items, { keepChecks = false } = {}) {
+    const checked = keepChecks ? new Set([...els.takeawayChecklist.querySelectorAll("input:checked")]
+      .map((input) => input.nextElementSibling.textContent)) : new Set();
     const checklist = normalizeChecklist(items);
     els.copyChecklist.disabled = !checklist.length;
     els.copyChecklist.textContent = "复制清单";
@@ -358,7 +367,7 @@ export function createUi({ defaultSettings }) {
       .map(
         (item) => `
           <label class="takeaway-item">
-            <input type="checkbox" />
+            <input type="checkbox" ${checked.has(item) ? "checked" : ""} />
             <span>${escapeHtml(item)}</span>
           </label>
         `
@@ -489,6 +498,8 @@ export function createUi({ defaultSettings }) {
     populateModelSelect,
     renderAnalysis,
     renderPlan,
+    renderTakeawayChecklist,
+    setChecklistStatus,
     renderSupplement,
     requestDistrict,
     focusResult,

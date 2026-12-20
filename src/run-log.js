@@ -4,12 +4,18 @@ import { maskContacts, startTrace, updateTrace } from "./run-trace.mjs";
 const storageKey = "infobridge.runLog.v1";
 const clock = (ms) => new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
 const duration = (ms) => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
+const hasPending = (run) => run.state === "运行中" || run.steps.some((step) => step.state === "进行中");
 const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#${escapeHtml(name)}"/></svg>`;
 
 function loadHistory() {
   try {
     const history = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
     for (const run of history) {
+      for (const step of run.steps) {
+        if (step.checklistId && step.state === "进行中") {
+          updateTrace(run, { event: "guide.checklist.cancel", payload: { id: step.checklistId } });
+        }
+      }
       if (run.state === "运行中") updateTrace(run, { event: "analysis.cancelled" });
     }
     return history;
@@ -66,7 +72,7 @@ export function createRunLog(labels) {
     const empty = !current;
     $("#logEmpty").hidden = !empty;
     $("#logContent").hidden = empty;
-    clear.disabled = empty || history.some((run) => run.state === "运行中");
+    clear.disabled = empty || history.some(hasPending);
     copy.disabled = empty;
     if (reset) {
       timeline.replaceChildren();
@@ -103,7 +109,7 @@ export function createRunLog(labels) {
       if (!run) return;
       const changed = updateTrace(run, entry, labels);
       if (current === run) showRun(false, changed);
-      else clear.disabled = history.some((item) => item.state === "运行中");
+      else clear.disabled = history.some(hasPending);
     }
     persist();
   }

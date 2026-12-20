@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createExamGuide, examAdvice, formatPhone } from "../src/exam-guide.mjs";
 import { evaluateRuleRetrieval } from "../src/tag-planner-policy.mjs";
+import { pickGuideChecklist } from "../src/checklist.mjs";
 
 const data = (name) => JSON.parse(readFileSync(new URL("../data/" + name, import.meta.url), "utf8"));
 const patterns = data("patterns.json").sportsExamChange;
@@ -28,6 +29,17 @@ for (const content of [initial.rule, initial.ask, ...initial.steps]) {
   assert.ok(!initial.takeawayChecklist.join("\n").includes(content));
 }
 assert.doesNotMatch(initial.takeawayChecklist.join("\n"), /电话|转接|拨打/);
+assert.deepEqual(pickGuideChecklist([
+  "已经签字的申报表（如有）",
+  "已经签字的申报表(如有)。",
+  initial.steps[0],
+  "转接负责科室",
+  "电话：021-64410010",
+  "必须提交身份证",
+  "可以直接换项",
+  "测试密钥 abc-placeholder",
+  "原选项目和希望更换的项目"
+], initial, "abc-placeholder"), ["已经签字的申报表（如有）", "原选项目和希望更换的项目"]);
 assert.equal(plan("中招报名已经确认，" + question).stageId, "unknown");
 assert.equal(plan(question + "，报过名了").stageId, "unknown");
 assert.equal(plan(question + "，还没有确认").stageId, "draft");

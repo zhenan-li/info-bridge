@@ -40,7 +40,7 @@ export function startTrace({ runId, payload }, time = Date.now()) {
 
 // Project the existing debug events onto a small, presentation-safe set of fields.
 export function updateTrace(run, { event, payload: p }, labels, now = Date.now()) {
-  if (run.state !== "运行中" && event !== "guide.stage") return;
+  if (run.state !== "运行中" && event !== "guide.stage" && !event.startsWith("guide.checklist.")) return;
   // Changing the exam stage may append a row while a background request is running.
   const last = () => run.steps.findLast((step) => !step.manual);
   function add(icon, title, summary, state = "完成", fields = {}) {
@@ -181,6 +181,30 @@ export function updateTrace(run, { event, payload: p }, labels, now = Date.now()
       if (last()?.state === "进行中") finish("已离开本次提问，后续返回不再采用", "中断");
       end("已中断");
       break;
+    case "guide.checklist.start":
+      return Object.assign(add("Cpu", "LLM 生成准备清单", "检查模型是否在线…", "进行中", {
+        "申报阶段": p.stage, "模型": p.model || "未选择"
+      }), { manual: true, checklistId: p.id });
+    case "guide.checklist.sent":
+    case "guide.checklist.done":
+    case "guide.checklist.cancel": {
+      const step = run.steps.find((item) => item.checklistId === p.id);
+      if (!step || step.state !== "进行中") return;
+      if (event.endsWith(".sent")) {
+        run.requests++;
+        step.summary = "已发出请求，等待模型回复…";
+        step.fields["请求"] = [p.model, p.transport === "proxy" ? "本地代理" : "直连", p.format, "上限 " + p.limit + " tokens"].join(" · ");
+      } else {
+        const cancelled = event.endsWith(".cancel");
+        step.elapsed = now - step.time;
+        step.state = cancelled ? "中断" : p.generated ? "完成" : "回退";
+        step.summary = cancelled ? "请求已取消，回复不再采用" : p.generated ? "已按当前阶段生成准备项" : "模型不可用或未返回合格准备项，保留本地清单";
+        step.fields["原因"] = p.error;
+        step.fields["准备项"] = p.checklist?.join("\n");
+        step.raw = p.rawModelText;
+      }
+      return step;
+    }
     case "guide.stage":
       return Object.assign(add("ListChecks", "调整情况 · " + p.label, p.step), { manual: true });
     default:

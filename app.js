@@ -15,6 +15,7 @@ let rules;
 let store;
 let ui;
 let activeGuide;
+let guideRun;
 let activeInput;
 let runLog;
 let activeLogger;
@@ -53,6 +54,9 @@ function bindUiEvents() {
       activeLogger?.log("guide.stage", { label: stage.label, step: activeGuide.steps[0] });
       store.saveTurn(`${activeGuide.problem}（补充情况：${stage.label}）`, activeGuide);
       renderState();
+      if (guideRun?.externalContext && guideRun.settings.analysisMode !== "local-only") {
+        void refreshGuideChecklist(guideRun);
+      }
     },
     onReset: resetAnalysis,
     onSaveSettings: () => {
@@ -115,6 +119,8 @@ function bindUiEvents() {
 
 function resetAnalysis() {
   if (!activeInput) return;
+  cancelGuideChecklist(guideRun);
+  guideRun = null;
   if (activeLogger && runLog.isRunning(activeLogger.runId)) activeLogger.log("analysis.cancelled");
   activeLogger = null;
   activeInput = null;
@@ -123,6 +129,72 @@ function resetAnalysis() {
   ui.els.result.classList.add("hidden");
   ui.els.runInfo.classList.add("hidden");
   ui.setStatus("");
+}
+
+function cancelGuideChecklist(run) {
+  const job = run?.job;
+  if (!job) return;
+  run.job = null;
+  job.controller.abort();
+  run.logger.log("guide.checklist.cancel", { id: job.id });
+}
+
+async function refreshGuideChecklist(run) {
+  cancelGuideChecklist(run);
+  const { guide, settings, logger, externalContext } = run;
+  const job = { id: ++run.sequence, controller: new AbortController() };
+  run.job = job;
+  const stage = guide.guide.stages.find((item) => item.id === guide.stageId)?.label;
+  const snapshot = { ...guide };
+  const isCurrent = () => guideRun === run && run.job === job;
+  const localSupplement = { ...snapshot, webResults: externalContext.web, mapResults: externalContext.map };
+  ui.renderSupplement(localSupplement);
+  ui.setChecklistStatus("正在按当前情况生成清单，先显示本地准备项。");
+  logger.log("guide.checklist.start", { id: job.id, stage, model: settings.modelName });
+
+  let result = localSupplement;
+  try {
+    result = await analyzeWithModel({
+      problem: snapshot.problem,
+      place: snapshot.place,
+      selectedGroup: run.selectedGroup,
+      fallback: snapshot,
+      settings,
+      externalContext,
+      session: store.getActiveSession(),
+      memories: store.getMemories(),
+      candidateResources: [],
+      prompt: config.prompts.guideSupplement,
+      signal: job.controller.signal,
+      onRequest: (meta) => logger.log("guide.checklist.sent", { id: job.id, ...meta })
+    });
+    if (!isCurrent()) return;
+    const generated = result.checklistSource === "model";
+    if (generated) {
+      guide.takeawayChecklist = result.takeawayChecklist;
+      ui.renderTakeawayChecklist(guide.takeawayChecklist, { keepChecks: true });
+    }
+    ui.renderSupplement(result);
+    ui.setChecklistStatus(generated ? "已按当前情况生成" : "模型未返回可用清单，已保留本地准备项。");
+    logger.log("guide.checklist.done", {
+      id: job.id, generated, rawModelText: result.rawModelText,
+      checklist: guide.takeawayChecklist
+    });
+  } catch (error) {
+    if (!isCurrent()) return;
+    ui.setChecklistStatus("模型暂不可用，已保留本地准备项。");
+    logger.log("guide.checklist.done", { id: job.id, error: error.message });
+  } finally {
+    if (isCurrent()) {
+      run.job = null;
+      if (!run.finished) {
+        run.finished = true;
+        logger.log("analysis.end", {
+          source: guide.source, step: guide.steps[0], checklist: guide.takeawayChecklist, queries: result.queries
+        });
+      }
+    }
+  }
 }
 
 async function runAnalysis() {
@@ -178,9 +250,11 @@ async function runAnalysis() {
   // Let the user act on local evidence while optional tools are still in flight.
   if (fallback.guide) {
     activeGuide = fallback;
+    guideRun = { guide: fallback, settings, logger, selectedGroup: input.selectedGroup, sequence: 0 };
     fallback.source = "徐汇区及上海市公开文件";
     input.place = fallback.place;
     finishAnalysis(input.problem, fallback, "");
+    ui.setChecklistStatus(settings.analysisMode === "local-only" ? "本地准备项" : "正在收集线索，先显示本地准备项。");
     logger.log("guide.ready", { step: fallback.steps[0], sources: fallback.guide.sources.map((source) => source.title) });
     ui.setBusy(ui.els.run, false, "查找下一步");
   }
@@ -188,7 +262,6 @@ async function runAnalysis() {
   function present(analysis, message = "") {
     if (activeInput !== input) return;
     if (fallback.guide) {
-      // Do not rebuild the selected stage or reset a checklist already in use.
       ui.renderSupplement({ ...analysis, modelNote: fallback.modelNote });
       ui.setStatus("");
     } else {
@@ -233,12 +306,17 @@ async function runAnalysis() {
     present(analysis);
     return;
   }
+  if (fallback.guide) {
+    guideRun.externalContext = externalContext;
+    ui.setStatus("");
+    await refreshGuideChecklist(guideRun);
+    return;
+  }
 
-  ui.setStatus(fallback.guide ? "正在补充检索线索…" : "正在整理下一步建议…", "loading");
+  ui.setStatus("正在整理下一步建议…", "loading");
 
   try {
     logger.log("llm.analysis.request_prepared", {
-      supplement: Boolean(fallback.guide),
       modelName: settings.modelName,
       externalContext: summarizeExternalContextForLog(externalContext),
       fallback: summarizeAnalysisForLog(fallback),
@@ -263,7 +341,7 @@ async function runAnalysis() {
         score: path.score,
         reasons: path.reasons
       })),
-      prompt: fallback.guide ? config.prompts.guideSupplement : config.prompts.problemAgent
+      prompt: config.prompts.problemAgent
     });
     logger.log("llm.analysis.raw_output", {
       rawModelText: analysis.rawModelText || "",

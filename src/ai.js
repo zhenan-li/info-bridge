@@ -1,6 +1,7 @@
 import { clampNumber } from "./utils.js";
+import { checklistKey, pickGuideChecklist } from "./checklist.mjs";
 
-export async function analyzeWithModel({ problem, place, selectedGroup, fallback, settings, externalContext, session, memories, candidateResources, prompt, onRequest }) {
+export async function analyzeWithModel({ problem, place, selectedGroup, fallback, settings, externalContext, session, memories, candidateResources, prompt, onRequest, signal }) {
   const messages = [
     { role: "system", content: prompt },
     {
@@ -10,6 +11,7 @@ export async function analyzeWithModel({ problem, place, selectedGroup, fallback
           problem,
           place: place || "未填写",
           selectedGroup,
+          examStage: fallback.guide?.stages.find((stage) => stage.id === fallback.stageId)?.label,
           sessionSummary: session.summary || "",
           recentTurns: session.turns.slice(-4),
           memories: memories.map((item) => item.text),
@@ -25,18 +27,22 @@ export async function analyzeWithModel({ problem, place, selectedGroup, fallback
 
   const response = await callChatCompletion(settings, messages, {
     onRequest,
+    signal,
     maxTokens: settings.maxTokens,
     timeoutSec: settings.timeoutSec
   });
 
   const parsed = parseModelJson(response.content);
   if (fallback.guide) {
-    // The model can suggest additional searches, never change the cited action or contacts.
+    // Only accept preparation items and search terms for an evidence-backed guide.
+    const checklist = pickGuideChecklist(parsed.value?.takeawayChecklist, fallback, settings.apiKey);
     const terms = pickArray(parsed.value?.queries, [])
       .filter((term) => term.length <= 50 && !/\d{5}|https?:|www\./i.test(term))
       .slice(0, 3);
     return {
       ...fallback,
+      takeawayChecklist: checklist.length ? checklist : fallback.takeawayChecklist,
+      checklistSource: checklist.length ? "model" : "local",
       queries: [...new Set([...fallback.queries, ...terms])],
       webResults: externalContext.web,
       mapResults: externalContext.map,
@@ -71,6 +77,7 @@ export async function callChatCompletion(settings, messages, options = {}) {
       timeoutSec: options.modelCheckTimeoutSec || settings.modelCheckTimeoutSec
     });
   }
+  options.signal?.throwIfAborted();
   const transport = resolveTransport(settings);
   const payload = {
     model: settings.modelName,
@@ -85,7 +92,8 @@ export async function callChatCompletion(settings, messages, options = {}) {
   const timeout = window.setTimeout(() => controller.abort(), (options.timeoutSec || settings.timeoutSec) * 1000);
 
   try {
-    const pending = fetch(request.url, { ...request.options, signal: controller.signal });
+    const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+    const pending = fetch(request.url, { ...request.options, signal });
     // Only expose non-sensitive request metadata, after the model readiness check.
     options.onRequest?.({
       model: payload.model,
@@ -171,9 +179,8 @@ export function parseModelJson(content) {
 
 function normalizeModelAnalysis(modelData, fallback, settings, externalContext, rawText) {
   const steps = pickArray(modelData.steps, fallback.steps).slice(0, 8);
-  const normalizeItem = (item) => item.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "");
-  const stepKeys = new Set(steps.map(normalizeItem));
-  const withoutSteps = (items) => items.filter((item) => !stepKeys.has(normalizeItem(item)));
+  const stepKeys = new Set(steps.map(checklistKey));
+  const withoutSteps = (items) => items.filter((item) => !stepKeys.has(checklistKey(item)));
   const checklist = withoutSteps(pickChecklist(modelData.takeawayChecklist ?? modelData.checklist, fallback.takeawayChecklist));
   return {
     ...fallback,

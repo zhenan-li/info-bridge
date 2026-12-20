@@ -45,6 +45,17 @@ assert.equal(active.steps[3].summary, "问缓考");
 assert.equal(active.requests, 3);
 assert.equal(active.elapsed, 250);
 assert.ok(!active.steps.some((step) => step.state === "进行中"));
+const firstChecklist = send(active, "guide.checklist.start", { id: 1, stage: "尚未确认" });
+send(active, "guide.checklist.sent", { id: 1, model: "demo" });
+send(active, "guide.checklist.cancel", { id: 1 });
+const secondChecklist = send(active, "guide.checklist.start", { id: 2, stage: "因伤病无法参加" });
+send(active, "guide.checklist.done", { id: 1, generated: true, checklist: ["过期回复"] });
+send(active, "guide.checklist.sent", { id: 2, model: "demo" });
+send(active, "guide.checklist.done", { id: 2, generated: true, checklist: ["原考试安排、已有诊疗记录"] });
+assert.equal(firstChecklist.state, "中断");
+assert.equal(secondChecklist.state, "完成");
+assert.equal(secondChecklist.fields["准备项"], "原考试安排、已有诊疗记录");
+assert.equal(active.requests, 5);
 
 const interrupted = start();
 send(interrupted, "external_context.start", { searches: ["网页"], queries: [] });
