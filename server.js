@@ -120,11 +120,11 @@ async function proxyChatCompletion(req, res) {
   const upstreamUrl = buildChatCompletionUrl(baseUrl);
   const requestId = createRequestId("llm");
   const startedAt = Date.now();
+  const redact = (text) => body.apiKey ? text.replaceAll(body.apiKey, "[REDACTED]") : text;
   writeDebugLog("llm.proxy.request", {
     requestId,
-    baseUrl,
-    upstreamUrl,
-    payload: sanitizeForLog(body.payload || {})
+    target: new URL(upstreamUrl).origin,
+    payload: parseLogJson(redact(JSON.stringify(body.payload || {})))
   });
 
   try {
@@ -141,14 +141,14 @@ async function proxyChatCompletion(req, res) {
         requestId,
         status: response.status,
         elapsedMs: Date.now() - startedAt,
-        body: parseLogJson(text)
+        body: parseLogJson(redact(text))
       });
     });
   } catch (error) {
     writeDebugLog("llm.proxy.error", {
       requestId,
       elapsedMs: Date.now() - startedAt,
-      error: error.message
+      error: redact(error.message)
     });
     throw error;
   }
@@ -406,12 +406,9 @@ async function readJson(req) {
 
 function serveStatic(req, res, pathname) {
   const safePathname = pathname === "/" ? "/index.html" : pathname;
-  if (
-    safePathname.startsWith("/backend/") ||
-    safePathname.startsWith("/scripts/") ||
-    safePathname.startsWith("/.git/") ||
-    /\.(?:sqlite|sqlite-wal|sqlite-shm|db)$/i.test(safePathname)
-  ) {
+  // Publish only application assets. Local logs, Git data and working files stay private.
+  const asset = /^\/(?:index\.html|app\.js|styles\.css|log\.css|assets\/[\w-]+\.svg|src\/[\w-]+\.m?js|prompts\/[\w-]+\.md|config\/(?:default-settings|tag-planner)\.json|data\/(?:patterns|resources|tags)\.json)$/;
+  if (!asset.test(safePathname)) {
     sendJson(res, 404, { error: "Not found" });
     return;
   }

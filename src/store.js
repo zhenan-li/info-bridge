@@ -20,11 +20,25 @@ export function createStore(defaultSettings) {
   }
   if (!sessions.some((session) => session.id === activeSessionId)) activeSessionId = sessions[0].id;
 
+  // Keep the key in this tab only and never reuse it for another endpoint.
+  const credentialKey = "infobridge.modelCredential";
+  let credential;
+  try {
+    credential = JSON.parse(sessionStorage.getItem(credentialKey));
+  } catch { /* Private browsing may disable storage. */ }
+
   function getSettings() {
-    return { ...defaultSettings, ...loadJson(storeKeys.settings, {}) };
+    const settings = { ...defaultSettings, ...loadJson(storeKeys.settings, {}) };
+    if (settings.apiKey) saveSettings(settings);
+    return { ...settings, apiKey: credential?.baseUrl === settings.apiBaseUrl ? credential.value : "" };
   }
 
-  function saveSettings(settings) {
+  function saveSettings({ apiKey, ...settings }) {
+    credential = apiKey ? { baseUrl: settings.apiBaseUrl, value: apiKey } : null;
+    try {
+      if (credential) sessionStorage.setItem(credentialKey, JSON.stringify(credential));
+      else sessionStorage.removeItem(credentialKey);
+    } catch { /* The in-memory credential still works. */ }
     safeLocalStorageSet(storeKeys.settings, JSON.stringify(settings));
   }
 

@@ -59,6 +59,12 @@ export async function analyzeWithModel({ problem, place, selectedGroup, fallback
   return normalizeModelAnalysis(parsed.value, fallback, settings, externalContext, response.content);
 }
 
+async function responseError(response, apiKey) {
+  const text = await response.text().catch(() => "");
+  const safe = apiKey ? text.replaceAll(apiKey, "[REDACTED]") : text;
+  return new Error(`${response.status} ${response.statusText}：${safe.slice(0, 240)}`);
+}
+
 export async function callChatCompletion(settings, messages, options = {}) {
   if (!options.skipModelCheck) {
     await ensureModelReady(settings, {
@@ -88,10 +94,7 @@ export async function callChatCompletion(settings, messages, options = {}) {
       transport
     });
     const response = await pending;
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => "");
-      throw new Error(`${response.status} ${response.statusText}${errorText ? `：${errorText.slice(0, 240)}` : ""}`);
-    }
+    if (!response.ok) throw await responseError(response, settings.apiKey);
     const data = await response.json();
     const message = data?.choices?.[0]?.message || {};
     const content = String(message.content || "").trim();
@@ -124,7 +127,7 @@ export async function fetchModels(settings, options = {}) {
   );
   try {
     const response = await fetch(request.url, { ...request.options, signal: controller.signal });
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}：${await response.text()}`);
+    if (!response.ok) throw await responseError(response, settings.apiKey);
     const data = await response.json();
     if (!Array.isArray(data?.data)) throw new Error("模型服务没有返回 data 数组");
     return data.data.map((model) => model.id).filter(Boolean);

@@ -99,6 +99,7 @@ export function updateTrace(run, { event, payload: p }, labels, now = Date.now()
       const step = last();
       step.attempts = (step.attempts || 0) + 1;
       run.requests++;
+      step.request = { transport: p.transport, format: p.format, limit: p.limit };
       step.summary = p.model + " · 已发出请求，等待模型回复…";
       step.fields["请求 " + step.attempts] = [
         p.model, p.transport === "proxy" ? "本地代理" : "直连", p.format, "上限 " + p.limit + " tokens"
